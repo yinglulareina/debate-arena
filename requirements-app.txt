@@ -1,0 +1,10 @@
+# Extra libraries for the app side: retrieval, generation, API server.
+# Install after requirements.txt.
+-r requirements.txt
+sentence-transformers==6.3.0
+chromadb==1.5.9
+fastapi==0.165.0
+uvicorn==0.54.0
+sse-starlette==3.7.1
+ollama==0.6.3
+youtube-transcript-api==1.2.5

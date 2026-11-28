@@ -1,0 +1,22 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Data and model files are large; they are downloaded or built by scripts
+data/
+chroma/
+weights/
+*.safetensors
+*.bin
+
+# Secrets and local settings
+.env
+
+# macOS
+.DS_Store
+
+# Frontend
+node_modules/
+dist/

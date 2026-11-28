@@ -1,0 +1,6 @@
+# Extra libraries for training the detector.
+# On Colab the core libraries are already installed with the right versions,
+# so this only adds the missing ones.
+-r requirements.txt
+datasets==5.2.0
+accelerate==1.16.0

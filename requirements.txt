@@ -1,0 +1,12 @@
+# Core libraries shared by the detector and the app.
+# Versions match the Colab runtime used for training (Python 3.13, checked
+# on 2026-11-26), so the same model code runs on Colab, on our Macs and in
+# the GCP container. Do not upgrade one of these without telling the other
+# teammate.
+#
+# Python: 3.13
+torch==2.14.1
+transformers==5.22.1
+tokenizers==0.23.3
+numpy==2.4.6
+pytest==9.2.0
