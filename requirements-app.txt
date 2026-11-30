@@ -8,3 +8,5 @@ uvicorn==0.54.0
 sse-starlette==3.7.1
 ollama==0.6.3
 youtube-transcript-api==1.2.5
+# Needed by the FastAPI test client
+httpx==0.29.0
