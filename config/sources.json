@@ -1,0 +1,21 @@
+{
+  "note": "Podcast transcripts are discovered by scripts/discover_lex.py. Add extra transcript pages, single-speaker talks or post datasets here.",
+  "default_pair": [
+    "elon-musk",
+    "yann-lecun"
+  ],
+  "extra_lex_transcripts": [],
+  "youtube_talks": [],
+  "post_datasets": [],
+  "x_handles": {
+    "elon-musk": "elonmusk",
+    "yann-lecun": "ylecun"
+  },
+  "preset_topics": [
+    "When will AGI arrive?",
+    "Are large language models enough to reach human-level intelligence?",
+    "Is AI an existential risk to humanity?",
+    "Should AI models be open source?",
+    "How should AI be regulated?"
+  ]
+}
