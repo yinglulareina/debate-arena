@@ -89,15 +89,15 @@ Rules for `spans`:
 |---|---|
 | Sentence length | about 30 tokens, at most 64 |
 | Evidence | up to 5 items |
-| Podcast segment | 60-90 seconds of speech, about 200-330 tokens |
-| X post | short, usually under 80 tokens |
-| Typical total input | about 1,500 tokens |
+| Podcast segment | at most 170 words (about one minute of speech), mean 96 words |
+| Typical total input | about 750 tokens (measured on 46 real samples: evidence 390-650 words, sentence 5-58 words) |
 | Speed on GPU (T4) | at most 200 ms per call |
 | Speed on CPU | at most 1.5 s per call |
 
 Evidence text is spoken language: long sentences, filler words, little
 punctuation. This is different from the news text in RAGTruth, so please test
-with `samples.jsonl` once it is available.
+with `eval/samples.jsonl` (real sentences with their evidence, written by
+`scripts/export_samples.py`).
 
 ## 6. Delivery
 

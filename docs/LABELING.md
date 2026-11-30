@@ -28,6 +28,9 @@ RAGTruth has four hallucination types. All four become label 1.
 
 ## 3. Rules with examples
 
+The app writes speaker turns in the first person ("I think LLMs lack a world
+model"). The examples below use the third person; the rules are the same.
+
 Evidence used in the examples:
 
 > "current LLMs don't have a world model, they can't really plan"
@@ -67,24 +70,31 @@ Evidence used in the examples:
 
 ## 6. In-domain test set format
 
-One JSON object per line in `data/indomain_labeled.jsonl`:
+`scripts/export_samples.py` writes unlabeled records to `eval/samples.jsonl`.
+The labeled version is `eval/indomain_labeled.jsonl`, one JSON object per line:
 
 ```json
 {
-  "id": "musk-0007",
-  "speaker": "musk",
+  "id": "elon-musk-0007",
+  "speaker": "elon-musk",
   "mode": "rewrite",
-  "sentence": "Musk says AI will be smarter than any human by next year.",
-  "evidence": ["...segment text...", "...post text..."],
-  "evidence_types": ["podcast", "tweet"],
-  "spans": [{"start": 44, "end": 56}],
+  "topic": "Should AI be open-sourced?",
+  "sentence": "I think AI will be smarter than any human by next year.",
+  "evidence": ["...segment text...", "...segment text..."],
+  "evidence_types": ["podcast", "podcast"],
+  "evidence_urls": ["https://www.youtube.com/watch?v=...&t=754s", "..."],
+  "cited": 1,
+  "spans": [{"start": 42, "end": 54}],
   "annotator": "ying"
 }
 ```
 
 - `spans` uses character offsets into `sentence`, same as the detector output.
   An empty list means the sentence is fully supported.
+- `evidence` is exactly what the detector receives, in the same order. The
+  first `cited` items are the segments the sentence cites.
+- `evidence_urls` open the video at the cited second, to check the context.
 - Target size: about 100 sentences, half from each speaker, with both
-  quote-only and rewrite modes and both evidence types.
+  generation modes (strict and rewrite).
 - Each of us labels all sentences separately. We report sentence-level
   agreement, then discuss the differences and keep one final version.

@@ -207,6 +207,40 @@ def test_long_and_unfinished_turns(index, sample):
     assert len(per_turn) == 5   # hard limit on sentences per turn
 
 
+def test_collect_samples(index, sample):
+    from app.samples import collect_samples, make_requests
+    names = {k: v["name"] for k, v in sample["speakers"].items()}
+    engine = DebateEngine(index, FakeLLM(), Detector(delay=0), names, min_similarity=0.05)
+    requests = make_requests([("alex", "blake", "open models")], rounds=1)
+    assert [r.mode for r in requests] == ["strict", "rewrite"]
+
+    lines = []
+    records = collect_samples(engine, requests, progress=lines.append)
+    assert len(lines) == 2 and records
+    assert len({r["id"] for r in records}) == len(records)
+    assert {r["mode"] for r in records} == {"strict", "rewrite"}
+    texts = {s["text"]: s["speaker"] for s in sample["segments"]}
+    for record in records:
+        assert record["spans"] == [] and record["annotator"] == ""
+        assert record["id"].startswith(record["speaker"] + "-")
+        assert len(record["evidence"]) == len(record["evidence_types"]) == len(record["evidence_urls"])
+        # All evidence belongs to the speaker of the sentence.
+        assert all(texts[text] == record["speaker"] for text in record["evidence"])
+        # The scripted LLM copies the first sentence of the cited excerpt,
+        # so the cited excerpt must come first in the evidence list.
+        assert record["cited"] == 1
+        assert record["evidence"][0].startswith(record["sentence"].rstrip("."))
+
+    # A second run continues the ids and skips sentences that already exist.
+    again = collect_samples(engine, requests, existing=records)
+    assert again == []
+    other = make_requests([("alex", "blake", "regulation and rules")], modes=("strict",), rounds=1)
+    more = collect_samples(engine, other, existing=records)
+    assert more and not {r["id"] for r in more} & {r["id"] for r in records}
+    assert not {(r["speaker"], r["mode"], r["sentence"]) for r in more} & {
+        (r["speaker"], r["mode"], r["sentence"]) for r in records}
+
+
 def test_stop_flag_ends_debate(index, sample):
     names = {k: v["name"] for k, v in sample["speakers"].items()}
     engine = DebateEngine(index, FakeLLM(), Detector(delay=0), names, min_similarity=0.05)

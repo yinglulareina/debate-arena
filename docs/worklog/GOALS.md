@@ -17,11 +17,13 @@ Updated 2026-11-27.
 
 ## Next steps, in order
 
-1. Run the data pipeline on real data (`RESULTS.md` has the commands) and
-   fix the parsers against the real files if counts look wrong.
-2. Add more sources for Yann LeCun (see problem P2).
-3. First real debate with Ollama; tune prompts and `MIN_SIMILARITY`.
-4. Produce `samples.jsonl` for the detector side (real sentences + evidence).
-5. Docker build, then GCP deployment (target: Dec 4-5).
-6. Plug in the trained detector (`DETECTOR_MODULE=detector.detector`).
-7. Retrieval evaluation (Recall@k) and latency table for the report.
+Updated 2026-11-29. Done since the first version: real data pipeline
+(29,956 entries from 125 transcripts), first debates with the local LLM,
+topic suggestions, sample export script.
+
+1. Export samples (`scripts/export_samples.py`) and hand `eval/samples.jsonl`
+   to the detector side; label about 100 sentences together.
+2. Docker build on the laptop, then GCP deployment (target: Dec 4-5).
+3. Plug in the trained detector (`DETECTOR_MODULE=detector.detector`).
+4. Fix the demo pair and topic; rehearse; record a backup video.
+5. Retrieval evaluation (Recall@k) and latency table for the report.

@@ -46,6 +46,15 @@ class DebateRequest:
     max_rounds: int = 4       # number of moderator questions
 
 
+def order_evidence(evidence, numbers):
+    """
+    Evidence in the order the detector receives it: cited excerpts first,
+    because the detector drops evidence from the end if the input is too long.
+    """
+    return ([e for e in evidence if e["n"] in numbers] +
+            [e for e in evidence if e["n"] not in numbers])
+
+
 class DebateEngine:
     def __init__(self, index, llm, detector, speaker_names, top_k=5,
                  min_similarity=0.3, detector_threshold=None, use_bridge=True):
@@ -245,11 +254,7 @@ class DebateEngine:
     # ------------------------------------------------------------------
     def check(self, state, turn_id, sentence_id, text, numbers, evidence):
         """Run the detector in the background and emit a verdict event."""
-        # Cited excerpts go first: the detector drops evidence from the end
-        # if the input is too long.
-        ordered = ([e for e in evidence if e["n"] in numbers] +
-                   [e for e in evidence if e["n"] not in numbers])
-        texts = [e["text"] for e in ordered]
+        texts = [e["text"] for e in order_evidence(evidence, numbers)]
         emit = state["emit"]
 
         def work():
