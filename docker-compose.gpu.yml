@@ -1,0 +1,26 @@
+# CS 6120 Final Project - Debate Arena
+# Team: Ying Lu (lu.y7), Yongxuan Li (li.yongx)
+#
+# Extra settings for a machine with an NVIDIA GPU (the GCP VM). Both the
+# LLM and the detector use the GPU. Requires the NVIDIA Container Toolkit.
+
+services:
+  ollama:
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+
+  app:
+    environment:
+      DETECTOR_DEVICE: cuda
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]

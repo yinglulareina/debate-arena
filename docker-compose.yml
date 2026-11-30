@@ -1,0 +1,40 @@
+# CS 6120 Final Project - Debate Arena
+# Team: Ying Lu (lu.y7), Yongxuan Li (li.yongx)
+#
+# Two containers:
+#   ollama - serves the local LLM
+#   app    - API, retrieval, detector and the web page (port 8000)
+#
+# Start:            docker compose up -d --build
+# Download the LLM: docker compose exec ollama ollama pull llama3.1:8b
+# On a machine with an NVIDIA GPU add the GPU file:
+#   docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d --build
+
+services:
+  ollama:
+    image: ollama/ollama
+    volumes:
+      - ollama:/root/.ollama
+    restart: unless-stopped
+
+  app:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+      LLM_MODEL: ${LLM_MODEL:-llama3.1:8b}
+      DETECTOR_MODULE: ${DETECTOR_MODULE:-detector.detector_stub}
+      DETECTOR_MODEL: ${DETECTOR_MODEL:-}
+      DETECTOR_DEVICE: ${DETECTOR_DEVICE:-cpu}
+      DEBATE_FAKE: ${DEBATE_FAKE:-0}
+    volumes:
+      - ./data:/srv/data
+      - cache:/srv/cache
+    depends_on:
+      - ollama
+    restart: unless-stopped
+
+volumes:
+  ollama:
+  cache:
