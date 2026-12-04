@@ -6,6 +6,7 @@ The Segment record. One segment is one row of the database: about one minute
 of speech from a podcast or talk, or one post on X.
 """
 
+import urllib.parse
 from dataclasses import asdict, dataclass
 
 
@@ -44,3 +45,25 @@ class Segment:
         if self.video_id and self.start_sec >= 0:
             return f"https://www.youtube.com/watch?v={self.video_id}&t={int(self.start_sec)}s"
         return self.url
+
+    def passage_url(self):
+        """
+        Link to the transcript page that scrolls to this passage and
+        highlights it. It uses a URL text fragment ("#:~:text=...") with the
+        first words of the passage, which current browsers support.
+        Returns "" for entries that do not come from a transcript page.
+        """
+        if self.source_type != "podcast" or not self.url:
+            return ""
+        start = " ".join(self.text.split()[:8])
+        # In a text fragment "-" separates parts, so it must be encoded too.
+        encoded = urllib.parse.quote(start, safe="").replace("-", "%2D")
+        return f"{self.url}#:~:text={encoded}"
+
+    def source_file(self):
+        """Path of the raw file this entry was built from, inside data/raw/."""
+        if self.source_type == "podcast" and self.url:
+            return f"lex/{self.url.rstrip('/').split('/')[-1]}.html"
+        if self.source_type == "talk" and self.video_id:
+            return f"youtube/{self.video_id}.json"
+        return ""

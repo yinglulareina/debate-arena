@@ -7,7 +7,7 @@
 
 import { useCallback, useEffect, useReducer, useRef } from "react";
 
-const EMPTY = { status: "idle", items: [], speakers: [], error: "", endReason: "" };
+const EMPTY = { status: "idle", items: [], speakers: [], error: "", endReason: "", timing: null };
 
 // Apply one backend event to the state.
 function reducer(state, event) {
@@ -72,7 +72,8 @@ function reducer(state, event) {
       };
     }
     case "debate_end":
-      return { ...state, status: "ended", endReason: event.reason };
+      // The end event carries the timing numbers measured by the server.
+      return { ...state, status: "ended", endReason: event.reason, timing: event };
     case "error":
       return { ...state, status: "error", error: event.message };
     case "stopped":

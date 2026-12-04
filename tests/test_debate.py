@@ -138,6 +138,39 @@ def test_debate_event_sequence(index, sample):
         assert v["supported"] == (len(v["spans"]) == 0)
 
 
+def test_timing_and_source_links(index, sample):
+    events = run_debate(index, sample, topic="open models", max_rounds=1)
+    # Every event is stamped with the time since the start, in order.
+    stamps = [e["t"] for e in events]
+    assert stamps == sorted(stamps) and stamps[0] >= 0
+    end = events[-1]
+    sentences = [e for e in events if e["type"] == "sentence"]
+    verdicts = [e for e in events if e["type"] == "verdict"]
+    assert end["sentences"] == len(sentences) and end["turns"] == 2
+    assert 0 <= end["first_sentence_seconds"] <= end["seconds"]
+    assert all(v["ms"] >= 0 for v in verdicts)
+    assert end["detector_ms_max"] >= end["detector_ms_mean"] >= 0
+
+    # Every piece of evidence can be traced back to its source.
+    for turn in (e for e in events if e["type"] == "turn_start"):
+        for item in turn["evidence"]:
+            assert item["id"] and item["page_url"].startswith("https://")
+            assert set(item) >= {"passage_url", "source_file", "url"}
+
+    segment = Segment(id="x-lex-v-0001", speaker="x", source_type="podcast", title="T",
+                      url="https://lexfridman.com/some-guest-transcript/",
+                      text="Well, it's a long-term bet on open-source platforms and more words here.",
+                      start_sec=75.0, video_id="abc123def45")
+    assert segment.source_file() == "lex/some-guest-transcript.html"
+    assert segment.citation_url() == "https://www.youtube.com/watch?v=abc123def45&t=75s"
+    assert segment.passage_url() == (
+        "https://lexfridman.com/some-guest-transcript/#:~:text="
+        "Well%2C%20it%27s%20a%20long%2Dterm%20bet%20on%20open%2Dsource%20platforms")
+    post = Segment(id="x-x-1", speaker="x", source_type="tweet", title="Post on X",
+                   url="https://x.com/x/status/1", text="A post.")
+    assert post.passage_url() == "" and post.source_file() == ""
+
+
 def test_segments_are_not_reused(index, sample):
     events = run_debate(index, sample, topic="Will scaling language models be enough?",
                         max_rounds=3)
@@ -191,8 +224,7 @@ def test_long_and_unfinished_turns(index, sample):
     assert [e["citations"] for e in first_turn] == [[], [1], [2]]
     # The uncited first sentence gets the citation of the sentence after it.
     updates = [e for e in events if e["type"] == "citations" and e["turn_id"] == 1]
-    assert updates == [{"type": "citations", "turn_id": 1, "sentence_ids": [1],
-                        "citations": [1]}]
+    assert [(u["sentence_ids"], u["citations"]) for u in updates] == [([1], [1])]
 
     class EndlessLLM(FakeLLM):
         def stream(self, system, user, task="turn", **options):
@@ -247,7 +279,8 @@ def test_stop_flag_ends_debate(index, sample):
     events = []
     engine.run(DebateRequest("alex", "blake", "open models", max_rounds=10),
                events.append, stopped=lambda: len(events) > 5)
-    assert events[-1] == {"type": "debate_end", "reason": "stopped", "rounds": 1}
+    assert (events[-1]["type"], events[-1]["reason"], events[-1]["rounds"]) == (
+        "debate_end", "stopped", 1)
 
 
 def test_http_stream(monkeypatch):

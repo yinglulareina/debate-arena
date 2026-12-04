@@ -22,8 +22,10 @@ Updated 2026-11-29. Done since the first version: real data pipeline
 topic suggestions, sample export script.
 
 1. Export samples (`scripts/export_samples.py`) and hand `eval/samples.jsonl`
-   to the detector side; label about 100 sentences together.
+   to the detector side; label 150-200 sentences together (see D20).
 2. Docker build on the laptop, then GCP deployment (target: Dec 4-5).
 3. Plug in the trained detector (`DETECTOR_MODULE=detector.detector`).
 4. Fix the demo pair and topic; rehearse; record a backup video.
-5. Retrieval evaluation (Recall@k) and latency table for the report.
+5. Retrieval evaluation (Recall@k) and latency table for the report
+   (`data/latency.jsonl` collects the numbers; target: 6 turns in 30 s on
+   the GPU machine).

@@ -161,3 +161,39 @@ Four embedding-only versions were tried on real data and rejected:
    LeCun it found one usable topic.
 Matching short titles by meaning is a language task, which is why the final
 version gives it to the LLM and keeps version 4 only as a fallback.
+
+## D20. Response to the instructor's proposal feedback (2026-11-30)
+The proposal was accepted with three notes. What we do about each:
+
+1. "RAGTruth is summarization and QA; conversational transcripts introduce
+   token alignment noise for a sequence tagger. Make sure the 150-200
+   sentence validation set is annotated well."
+   - The in-domain set goes back to 150-200 sentences (we had cut it to
+     about 100). 170 real sentences with evidence are already exported.
+   - Both of us label every sentence with the written guide
+     (`docs/LABELING.md`), we report agreement, then resolve differences.
+   - Alignment rules for the detector are written down in
+     `docs/INTERFACE.md` (section 4): offset mapping, whole-word spans.
+   - The report shows the drop from RAGTruth test to the in-domain set; this
+     is the number that answers the note.
+   - The backbone changed from DeBERTa-v3 to ModernBERT (D11). The report
+     must state this and why (five segments do not fit into 512 tokens).
+
+2. "Watch GPU inference time per sentence so the full debate stays under
+   the 30 second target."
+   - Every debate is now timed: total time, time to the first sentence, and
+     detector time per sentence. The numbers are shown at the end of the
+     debate and appended to `data/latency.jsonl` for the report.
+   - The 30 second target in the proposal was for a 6-turn debate. The
+     default is now 3 questions = 6 speaker turns, so the measured number
+     can be compared with the target directly.
+   - The detector runs in the background and does not delay generation, so
+     the total is dominated by the LLM. Levers if we are over the target:
+     shorter turns, a template instead of the generated hand-over line.
+
+3. "The front end should map the quotes back to the exact file so we can
+   verify easily."
+   - Each citation already opened the video at the cited second. The source
+     panel now also has a link to the transcript page that scrolls to and
+     highlights the passage, and shows the database entry id and the raw
+     file the entry was built from (`data/raw/lex/<episode>.html`).

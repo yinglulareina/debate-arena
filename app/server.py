@@ -86,6 +86,27 @@ def build_components(settings):
     }
 
 
+def log_latency(settings, parts, request, end):
+    """
+    Append the timing numbers of one finished debate to data/latency.jsonl.
+    The file is the raw data for the latency table in the report.
+    """
+    record = {
+        "llm_model": parts["llm_model"],
+        "detector": settings.detector_module,
+        "detector_device": settings.detector_device,
+        "speakers": [request.speaker_a, request.speaker_b],
+        "topic": request.topic,
+        "mode": request.mode,
+        **{key: value for key, value in end.items() if key not in ("type", "t")},
+    }
+    try:
+        with open(settings.data_dir / "latency.jsonl", "a", encoding="utf-8") as f:
+            f.write(json.dumps(record) + "\n")
+    except OSError as error:
+        print(f"Could not write latency log: {error}")
+
+
 def create_app(settings=None, components=None):
     settings = settings or load_settings()
 
@@ -189,7 +210,7 @@ def create_app(settings=None, components=None):
                      a: str, b: str,
                      topic: str = Query(min_length=3, max_length=MAX_TOPIC_CHARS),
                      mode: str = "strict",
-                     rounds: int = Query(default=4, ge=1, le=MAX_ROUNDS)):
+                     rounds: int = Query(default=3, ge=1, le=MAX_ROUNDS)):
         parts = request.app.state.parts
         counts = request.app.state.counts
         if a == b or not counts.get(a) or not counts.get(b):
@@ -206,6 +227,8 @@ def create_app(settings=None, components=None):
 
         def emit(event):
             # Called from worker threads; hand the event to the event loop.
+            if event and event["type"] == "debate_end" and not settings.fake:
+                log_latency(settings, parts, debate_request, event)
             loop.call_soon_threadsafe(queue.put_nowait, event)
 
         def work():

@@ -23,9 +23,13 @@ browser. Event types:
   verdict       detector result for one sentence (arrives later)
   turn_end      end of a speaker turn
   abstain       the speaker has no relevant statement in the database
-  debate_end    why the debate stopped
+  debate_end    why the debate stopped, with timing numbers
+
+Every event has a field "t": seconds since the debate started. A verdict
+also has "ms", the time the detector needed for that sentence.
 """
 
+import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 
@@ -79,9 +83,21 @@ class DebateEngine:
     def run(self, request, emit, stopped=lambda: False):
         """Run one debate. Blocks until it ends or stopped() returns True."""
         a, b = request.speaker_a, request.speaker_b
+        started = time.perf_counter()
+        send = emit
+
+        def emit(event):
+            # Stamp every event with the time since the debate started.
+            event["t"] = round(time.perf_counter() - started, 2)
+            send(event)
+
         state = {
             "emit": emit,
             "stopped": stopped,
+            "started": started,
+            "first_sentence": None,   # seconds until the first sentence
+            "sentences": 0,
+            "detector_ms": [],        # detector time per sentence
             "mode": request.mode,
             "used": {a: set(), b: set()},   # segment ids already cited
             "turn_count": 0,
@@ -138,7 +154,13 @@ class DebateEngine:
         finally:
             # Wait for detector results that are still being computed.
             state["pool"].shutdown(wait=not stopped(), cancel_futures=stopped())
-        emit({"type": "debate_end", "reason": reason, "rounds": len(asked)})
+        times = state["detector_ms"]
+        emit({"type": "debate_end", "reason": reason, "rounds": len(asked),
+              "turns": state["turn_count"], "sentences": state["sentences"],
+              "seconds": round(time.perf_counter() - started, 2),
+              "first_sentence_seconds": state["first_sentence"],
+              "detector_ms_mean": round(sum(times) / len(times), 1) if times else None,
+              "detector_ms_max": round(max(times), 1) if times else None})
 
     # ------------------------------------------------------------------
     # one speaker turn
@@ -157,6 +179,9 @@ class DebateEngine:
                 "source_type": segment.source_type,
                 "title": segment.title,
                 "url": segment.citation_url(),
+                "page_url": segment.url,
+                "passage_url": segment.passage_url(),
+                "source_file": segment.source_file(),
                 "video_id": segment.video_id,
                 "start_sec": segment.start_sec,
                 "date": segment.date,
@@ -199,6 +224,9 @@ class DebateEngine:
             cited.update(numbers)
             emit({"type": "sentence", "turn_id": turn_id, "sentence_id": sentence_id,
                   "speaker": speaker, "text": text, "citations": numbers})
+            state["sentences"] += 1
+            if state["first_sentence"] is None:
+                state["first_sentence"] = round(time.perf_counter() - state["started"], 2)
             self.check(state, turn_id, sentence_id, text, numbers, evidence)
             # The model often copies two or three sentences from one excerpt
             # and puts the marker only after the last one. The sentences
@@ -259,11 +287,14 @@ class DebateEngine:
 
         def work():
             event = {"type": "verdict", "turn_id": turn_id, "sentence_id": sentence_id}
+            begin = time.perf_counter()
             try:
                 event.update(self.detector.detect(text, texts,
                                                   threshold=self.detector_threshold))
             except Exception as error:
                 event["error"] = str(error)
+            event["ms"] = round((time.perf_counter() - begin) * 1000, 1)
+            state["detector_ms"].append(event["ms"])
             emit(event)
 
         state["pool"].submit(work)

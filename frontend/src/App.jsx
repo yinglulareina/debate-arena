@@ -161,6 +161,15 @@ function SourcePanel({ item, turn, onCite }) {
                 ? "Find this post on X"
                 : "Open the original post"}
         </a>
+        {item.passage_url && (
+          <a href={item.passage_url} target="_blank" rel="noreferrer">
+            Open the transcript at this passage
+          </a>
+        )}
+        <div className="source-entry">
+          Database entry {item.id}
+          {item.source_file ? `, built from data/raw/${item.source_file}` : ""}
+        </div>
       </div>
       {turn && (
         <ol className="source-list">
@@ -188,7 +197,7 @@ export default function App() {
   const [b, setB] = useState("");
   const [topic, setTopic] = useState("");
   const [mode, setMode] = useState("strict");
-  const [rounds, setRounds] = useState(4);
+  const [rounds, setRounds] = useState(3); // 3 questions = 6 speaker turns
   const [minScore, setMinScore] = useState(0.5);
   const [selected, setSelected] = useState(null); // { item, turnId }
   const [suggestions, setSuggestions] = useState([]); // topics both speakers talked about
@@ -380,7 +389,7 @@ export default function App() {
           <label>
             Questions
             <select value={rounds} onChange={(e) => setRounds(Number(e.target.value))} disabled={running}>
-              {[2, 4, 6, 8, 12].map((n) => <option key={n} value={n}>{n}</option>)}
+              {[2, 3, 4, 6, 8, 12].map((n) => <option key={n} value={n}>{n}</option>)}
             </select>
           </label>
           <label className="sensitivity">
@@ -440,7 +449,21 @@ export default function App() {
           })}
 
           {state.status === "ended" && (
-            <p className="notice">{END_MESSAGES[state.endReason] || "The debate ended."}</p>
+            <p className="notice">
+              {END_MESSAGES[state.endReason] || "The debate ended."}
+              {state.timing && state.timing.seconds !== undefined && (
+                <span className="timing">
+                  {state.timing.turns} turns and {state.timing.sentences} sentences in{" "}
+                  {state.timing.seconds.toFixed(1)} s
+                  {state.timing.first_sentence_seconds != null
+                    ? `, first sentence after ${state.timing.first_sentence_seconds.toFixed(1)} s`
+                    : ""}
+                  {state.timing.detector_ms_mean != null
+                    ? `. Detector: ${Math.round(state.timing.detector_ms_mean)} ms per sentence on average, ${Math.round(state.timing.detector_ms_max)} ms at most.`
+                    : "."}
+                </span>
+              )}
+            </p>
           )}
           {state.status === "error" && (
             <p className="notice notice-error">

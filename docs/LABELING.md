@@ -94,7 +94,8 @@ The labeled version is `eval/indomain_labeled.jsonl`, one JSON object per line:
 - `evidence` is exactly what the detector receives, in the same order. The
   first `cited` items are the segments the sentence cites.
 - `evidence_urls` open the video at the cited second, to check the context.
-- Target size: about 100 sentences, half from each speaker, with both
-  generation modes (strict and rewrite).
+- Target size: 150 to 200 sentences (the size given in the proposal), spread
+  over at least four speakers and both generation modes (strict and
+  rewrite). `eval/samples.jsonl` currently has 170.
 - Each of us labels all sentences separately. We report sentence-level
   agreement, then discuss the differences and keep one final version.

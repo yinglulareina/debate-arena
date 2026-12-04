@@ -72,7 +72,27 @@ Rules for `spans`:
    leading or trailing whitespace.
 5. Neighbouring unsupported tokens are merged into one span.
 
-## 4. Corner cases
+## 4. Token alignment
+
+The model works on subword tokens, the app works on characters, and the
+labels are given per word. Spoken transcripts make this harder than news
+text: contractions ("don't", "it's"), curly quotes, numbers and filler words
+are split into several tokens, and there is little punctuation.
+
+- Use the tokenizer's offset mapping (`return_offsets_mapping=True`) to go
+  from tokens to character positions. Do not rebuild positions by searching
+  for token text in the sentence.
+- Training: a word gets label 1 if the annotated span overlaps it. All
+  subword tokens of the word get the word's label (or only the first one,
+  with the others ignored in the loss; either is fine, but use the same rule
+  for training and prediction).
+- Prediction: a word is unsupported if any of its tokens is above the
+  threshold. The returned span covers whole words (rule 4 above).
+- `tests/test_contract.py` checks that spans start and end on word
+  boundaries. Please also run the model on `eval/samples.jsonl` and look at a
+  few highlighted spans by eye before hand-over.
+
+## 5. Corner cases
 
 | Input | Expected result |
 |---|---|
@@ -83,7 +103,7 @@ Rules for `spans`:
 
 `detect()` should not raise on normal text input.
 
-## 5. Input size and speed
+## 6. Input size and speed
 
 | Item | Value |
 |---|---|
@@ -99,7 +119,7 @@ punctuation. This is different from the news text in RAGTruth, so please test
 with `eval/samples.jsonl` (real sentences with their evidence, written by
 `scripts/export_samples.py`).
 
-## 6. Delivery
+## 7. Delivery
 
 | Item | Detail |
 |---|---|

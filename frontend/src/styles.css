@@ -301,7 +301,14 @@ button, select, input { font: inherit; color: inherit; }
   font-size: 1.05rem;
   line-height: 1.5;
 }
-.source-card a { color: var(--speaker-b); font-weight: 600; }
+.source-card a { display: block; margin-top: 4px; color: var(--speaker-b); font-weight: 600; }
+.source-entry {
+  margin-top: 10px;
+  font-size: 0.8rem;
+  color: var(--ink-soft);
+  overflow-wrap: anywhere;
+}
+.timing { display: block; margin-top: 4px; font-size: 0.875rem; color: var(--ink-soft); }
 
 .source-list { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 4px; }
 .source-list button {
