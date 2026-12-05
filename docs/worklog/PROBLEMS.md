@@ -61,6 +61,19 @@ Implemented, see D19; the similarity threshold (0.35) is not tuned yet.
 
 ## Solved
 
+### S7. Topic suggestions differed between machines (2026-12-05)
+`tests/test_debate.py::test_topic_suggestions` failed on one team member's
+machine and passed on the other. In the sample data "Open models" is
+exactly as similar to "Open research" as to "World models" (0.5), and the
+tie was broken by `np.argsort`, which does not define an order for equal
+values; the order also depended on how the database returned the segments.
+In the real app the same pair could therefore get different suggestions on
+different machines. Fix: chapter titles with equal counts are sorted by
+title, similarity scores are rounded to 4 decimals and ties are broken by
+title position, the final list is sorted by (support, titles), and the LLM
+call for topics uses temperature 0. A new test checks that the result does
+not change when the segments are added in reverse order.
+
 ### S6. Data distribution and quality (2026-11-29)
 P2 (too little LeCun material) and P8 (rounded post ids) came from relying
 on one post dataset for volume. Solved by changing the source, see D17.
