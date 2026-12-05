@@ -142,3 +142,24 @@ numbers use one annotator only; agreement needs the second annotator.
 
 Change after this run: the NLI detector runs in half precision on CUDA,
 to reduce the 385 ms per sentence. To be measured again.
+
+## 2026-12-05: annotator agreement and the final test set
+
+Both annotators labeled the same 170 sentences (`scripts/label.py`).
+Agreement before discussion (`scripts/label_agreement.py ying yongxuan`):
+
+| | Value |
+|---|---|
+| Sentence-level Cohen's kappa | 0.671 (raw agreement 85.9%) |
+| Sentence-level kappa, strict mode | 0.754 |
+| Sentence-level kappa, rewrite mode | 0.591 |
+| Word-level F1 (ying as reference) | 0.675 |
+
+Of the 55 sentences labeled differently, 31 differed only in span
+boundaries, almost always because one annotator included stance phrases
+("I think") or connecting words ("because") in the span. A boundary rule
+was added to docs/LABELING.md and applied to these 31. The other 24 were
+decided against all five evidence passages (eval/adjudication.md): 17 kept
+as unsupported, 2 of them with a narrower span, and 7 judged supported.
+The final test set eval/indomain_labeled.jsonl has 170 sentences, 58 of
+them with an unsupported span.

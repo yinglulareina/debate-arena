@@ -59,6 +59,11 @@ Evidence used in the examples:
 5. When unsure whether something is a paraphrase or a new claim, ask: "Could
    a listener who heard only the evidence agree that the speaker said this?"
    If yes, label 0.
+6. Do not include stance phrases ("I think", "I believe", "I don't think")
+   or connecting words at the edges of a span ("because", "as", "but
+   rather", "and ultimately"). This rule was added after the first round:
+   most span-boundary disagreements between the two annotators came from
+   these words (see eval/adjudication.md).
 
 ## 5. What we do not label
 
