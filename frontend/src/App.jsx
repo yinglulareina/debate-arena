@@ -1,14 +1,28 @@
 // CS 6120 Final Project - Debate Arena
 // Team: Ying Lu (lu.y7), Yongxuan Li (li.yongx)
 //
-// The whole page: a control bar, the debate transcript in two lanes (one
-// per speaker), and a source panel that shows the video or post behind a
-// citation. A sentence is shown in grey as soon as it is generated and
-// turns black once the hallucination detector has checked it. Parts that
-// the detector could not find in the sources are highlighted.
+// The page is laid out like the studio of a live broadcast with two remote
+// guests:
+//   - a control bar with only the main choices: the two speakers, the
+//     topic and the start button. Topic suggestions sit under it until the
+//     debate starts; the two settings that are rarely changed open with
+//     the "Options" button.
+//   - the stage: one "feed" per speaker and, between them, the sentence
+//     that is being said right now in large type; words the detector did
+//     not find in the sources are marked red. When a debate starts
+//     the two feeds are "connected" one after the other; this short
+//     sequence runs while the server retrieves and generates the first
+//     turn, so it does not add waiting time.
+//   - the record: everything said so far, as an annotated transcript
+//   - the source panel: the video and passage behind a citation
+// A sentence appears dim as soon as it is generated and turns bright once
+// the hallucination detector has checked it. Parts the detector could not
+// find in the sources are marked in red. Colour carries meaning only:
+// green = verified, red = unsupported, blue = speaking or selected.
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useDebate } from "./useDebate.js";
+import { closestPassagePart } from "./match.js";
 
 const MODE_LABELS = {
   strict: "Close to the original wording",
@@ -22,12 +36,37 @@ const END_MESSAGES = {
   stopped: "You stopped the debate.",
 };
 
+const STATUS_LABELS = { idle: "ready", running: "live", ended: "done", error: "error" };
+
+// Delay in milliseconds before each feed shows as connected.
+const CONNECT_AFTER = { a: 800, b: 1400 };
+
+const LINK_LABELS = { standby: "Standby", connecting: "Connecting", connected: "Connected" };
+
+// Elapsed time as a broadcast timecode, e.g. 00:24.
+function timecode(seconds) {
+  const s = Math.max(0, Math.floor(seconds));
+  return `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
+}
+
 function formatTime(seconds) {
   const s = Math.max(0, Math.floor(seconds));
   const h = Math.floor(s / 3600);
   const m = Math.floor((s % 3600) / 60);
   const rest = String(s % 60).padStart(2, "0");
   return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${rest}` : `${m}:${rest}`;
+}
+
+// "Guest: long title | Lex Fridman Podcast #416" -> "Lex Fridman Podcast #416"
+function shortTitle(title) {
+  const match = title.match(/Lex Fridman Podcast #\d+/);
+  if (match) return match[0];
+  return title.length > 48 ? `${title.slice(0, 46)}...` : title;
+}
+
+function sourceLabel(item) {
+  const where = item.start_sec >= 0 ? ` at ${formatTime(item.start_sec)}` : item.date ? `, ${item.date}` : "";
+  return `${item.source_type === "tweet" ? "Post" : shortTitle(item.title)}${where}`;
 }
 
 // Cut a sentence into plain and flagged parts using the detector spans.
@@ -45,85 +84,265 @@ function splitBySpans(text, spans, minScore) {
   return parts;
 }
 
-function Sentence({ sentence, evidence, minScore, onCite, activeId }) {
+// "pending" until the verdict arrives, then "checked" or "flagged".
+function sentenceState(sentence, minScore) {
   const verdict = sentence.verdict;
-  const parts = splitBySpans(sentence.text, verdict && verdict.spans, minScore);
-  const flagged = parts.some((part) => part.score !== undefined);
-  const state = !verdict ? "pending" : verdict.error ? "unchecked" : flagged ? "flagged" : "checked";
+  if (!verdict) return "pending";
+  if (verdict.error) return "unchecked";
+  return (verdict.spans || []).some((span) => span.score >= minScore) ? "flagged" : "checked";
+}
 
-  return (
-    <span className={`sentence sentence-${state}`}>
-      {parts.map((part, i) =>
-        part.score !== undefined ? (
-          <mark key={i} title={`Not found in the sources (score ${part.score.toFixed(2)})`}>
-            {part.text}
-          </mark>
-        ) : (
-          <React.Fragment key={i}>{part.text}</React.Fragment>
-        )
-      )}
-      {sentence.citations.map((n) => {
-        const item = evidence.find((e) => e.n === n);
-        if (!item) return null;
-        return (
-          <button
-            key={n}
-            className={`cite ${activeId === item.id ? "cite-active" : ""}`}
-            onClick={() => onCite(item)}
-            aria-label={`Show source ${n}`}
-          >
-            {n}
-          </button>
-        );
-      })}{" "}
-    </span>
+// The words of a sentence, with the unsupported parts marked.
+function SentenceText({ sentence, minScore }) {
+  const verdict = sentence.verdict;
+  return splitBySpans(sentence.text, verdict && verdict.spans, minScore).map((part, i) =>
+    part.score !== undefined ? (
+      <mark key={i} tabIndex={0}>
+        {part.text}
+        <span className="flag-note" role="tooltip">
+          Not found in the cited passages. Detector confidence {Math.round(part.score * 100)}%.
+        </span>
+      </mark>
+    ) : (
+      <React.Fragment key={i}>{part.text}</React.Fragment>
+    )
   );
 }
 
-function Turn({ turn, side, minScore, onCite, activeId }) {
+// Portrait of a speaker: the right half of the episode thumbnail, which
+// shows the guest's face on a black background. Speakers without a usable
+// thumbnail get their initials.
+function Portrait({ speaker }) {
+  const sizes = ["maxresdefault", "mqdefault"];
+  const [step, setStep] = useState(0);
+  useEffect(() => setStep(0), [speaker.portrait]);
+
+  const initials = speaker.name
+    .replace(/\(.*?\)/g, "")
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((word) => word[0].toUpperCase())
+    .join("");
+
+  if (!speaker.portrait || step >= sizes.length) {
+    return <div className="portrait portrait-initials" aria-hidden="true">{initials}</div>;
+  }
+  return (
+    <div className="portrait">
+      <img
+        src={`https://i.ytimg.com/vi/${speaker.portrait}/${sizes[step]}.jpg`}
+        alt={`${speaker.name}, from the episode thumbnail`}
+        // A missing size comes back as a tiny placeholder image.
+        onLoad={(event) => event.target.naturalWidth <= 120 && setStep(step + 1)}
+        onError={() => setStep(step + 1)}
+      />
+    </div>
+  );
+}
+
+// One speaker's feed on the stage. link is "standby", "connecting" or
+// "connected".
+function Lectern({ speaker, side, active, speaking, link }) {
+  return (
+    <div className={`lectern lectern-${side} link-${link} ${active ? "is-active" : ""}`}>
+      <div className="feed">
+        <Portrait speaker={speaker} />
+        <div className="feed-noise" aria-hidden="true" />
+        <div className="feed-tag">
+          <span className="signal" aria-hidden="true"><i /><i /><i /><i /></span>
+          {speaking ? "Speaking" : LINK_LABELS[link]}
+        </div>
+      </div>
+      <div className="lectern-name">{speaker.name}</div>
+      <div className="lectern-meta">
+        {speaking ? (
+          <span className="wave" aria-label="speaking">
+            <i /><i /><i /><i /><i />
+          </span>
+        ) : (
+          <span>{speaker.entries ? `${speaker.entries.toLocaleString()} passages` : ""}</span>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// The large sentence in the middle of the stage. It changes quickly, so it
+// only carries the red marking; the verdict stamp of each sentence is in
+// the record below, where it stays.
+function Caption({ view, minScore, onCite }) {
+  if (view.kind === "sentence") {
+    const { sentence, turn } = view;
+    const state = sentenceState(sentence, minScore);
+    const first = turn.evidence.find((e) => e.n === sentence.citations[0]);
+    return (
+      <div className={`caption caption-${view.side} caption-${state}`}>
+        <p className={`caption-text ${sentence.text.length > 190 ? "caption-long" : ""}`}>
+          <SentenceText sentence={sentence} minScore={minScore} />
+        </p>
+        <div className="caption-foot">
+          {first && state !== "pending" && (
+            <button className="caption-source" onClick={() => onCite(first, turn, sentence)}>
+              {sourceLabel(first)}
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  }
+  if (view.kind === "dialing") {
+    return (
+      <div className="caption caption-host">
+        <div className="caption-role">Connecting the guests</div>
+        <ul className="dial">
+          {view.lines.map((line) => (
+            <li key={line.name} className={line.ready ? "is-ready" : ""}>
+              <span>{line.name}</span>
+              <span>{line.passages.toLocaleString()} passages</span>
+              <span>{line.ready ? "ready" : "loading"}</span>
+            </li>
+          ))}
+        </ul>
+      </div>
+    );
+  }
+  if (view.kind === "waiting") {
+    return (
+      <div className={`caption caption-${view.side}`}>
+        <p className="caption-text caption-quiet">
+          Searching what {view.name} said<span className="caret" aria-hidden="true" />
+        </p>
+      </div>
+    );
+  }
+  if (view.kind === "host") {
+    return (
+      <div className="caption caption-host">
+        <div className="caption-role">Moderator</div>
+        <p className="caption-text caption-quiet">{view.text}</p>
+      </div>
+    );
+  }
+  if (view.kind === "abstain") {
+    return (
+      <div className={`caption caption-${view.side}`}>
+        <p className="caption-text caption-quiet">{view.text}</p>
+      </div>
+    );
+  }
+  return null;
+}
+
+// One speaker turn in the record below the stage.
+function RecordTurn({ turn, side, minScore, focus, onPick, onCite }) {
   const checked = turn.sentences.filter((s) => s.verdict).length;
-  const flagged = turn.sentences.filter(
-    (s) => s.verdict && (s.verdict.spans || []).some((span) => span.score >= minScore)
-  ).length;
+  const flagged = turn.sentences.filter((s) => sentenceState(s, minScore) === "flagged").length;
+  const status =
+    checked < turn.sentences.length
+      ? { text: `checking ${turn.sentences.length - checked}`, tone: "" }
+      : flagged > 0
+        ? { text: `${flagged} of ${turn.sentences.length} flagged`, tone: "flag" }
+        : { text: `${turn.sentences.length} verified`, tone: "ok" };
 
   return (
-    <article className={`turn turn-${side}`}>
-      <header className="turn-name">{turn.name}</header>
-      <p className="turn-text">
-        {turn.sentences.map((sentence) => (
-          <Sentence
-            key={sentence.id}
-            sentence={sentence}
-            evidence={turn.evidence}
-            minScore={minScore}
-            onCite={onCite}
-            activeId={activeId}
-          />
-        ))}
+    <article className={`entry entry-${side}`}>
+      <header className="entry-head">
+        <span className="entry-name">{turn.name}</span>
+        <span className="entry-meta">
+          {turn.t !== undefined ? `${turn.t.toFixed(1)} s` : ""}
+          <span>retrieved {turn.evidence.length}</span>
+          <span>best match {Math.max(...turn.evidence.map((e) => e.similarity)).toFixed(2)}</span>
+          {turn.sentences.length > 0 && (
+            <span className={`entry-status entry-status-${status.tone}`}>{status.text}</span>
+          )}
+        </span>
+      </header>
+      <p className="entry-text">
+        {turn.sentences.map((sentence) => {
+          const state = sentenceState(sentence, minScore);
+          const picked = focus && focus.turnId === turn.turnId && focus.sentenceId === sentence.id;
+          return (
+            <span key={sentence.id} className={`sentence sentence-${state} ${picked ? "is-picked" : ""}`}>
+              <span
+                className="sentence-words"
+                role="button"
+                tabIndex={0}
+                onClick={() => onPick(turn, sentence)}
+                onKeyDown={(event) => event.key === "Enter" && onPick(turn, sentence)}
+              >
+                <SentenceText sentence={sentence} minScore={minScore} />
+              </span>
+              {sentence.citations.map((n) => {
+                const item = turn.evidence.find((e) => e.n === n);
+                return item ? (
+                  <button
+                    key={n}
+                    className="cite"
+                    onClick={() => onCite(item, turn, sentence)}
+                    aria-label={`Show source ${n}`}
+                  >
+                    {n}
+                  </button>
+                ) : null;
+              })}
+              {state === "checked" && <span className="stamp stamp-ok">Verified</span>}
+              {state === "flagged" && <span className="stamp stamp-flag">Unsupported</span>}{" "}
+            </span>
+          );
+        })}
         {!turn.done && <span className="caret" aria-hidden="true" />}
       </p>
-      {turn.sentences.length > 0 && (
-        <footer className="turn-status">
-          {checked < turn.sentences.length
-            ? `Checking ${turn.sentences.length - checked} of ${turn.sentences.length} sentences`
-            : flagged > 0
-              ? `${flagged} of ${turn.sentences.length} sentences contain text not found in the sources`
-              : turn.sentences.length === 1
-                ? "The sentence matches the sources"
-                : `All ${turn.sentences.length} sentences match the sources`}
-        </footer>
-      )}
     </article>
   );
 }
 
-function SourcePanel({ item, turn, onCite }) {
+// The passage text with the part closest to the selected sentence
+// highlighted and scrolled into view.
+function Passage({ text, sentence }) {
+  const boxRef = useRef(null);
+  const part = useMemo(
+    () => (sentence ? closestPassagePart(text, sentence) : null),
+    [text, sentence]
+  );
+
+  useEffect(() => {
+    const box = boxRef.current;
+    const match = box && box.querySelector(".match");
+    box.scrollTop = match ? Math.max(0, match.offsetTop - box.offsetTop - 12) : 0;
+  }, [part, text]);
+
+  return (
+    <>
+      <blockquote ref={boxRef}>
+        {part ? (
+          <>
+            {text.slice(0, part.start)}
+            <span className="match">{text.slice(part.start, part.end)}</span>
+            {text.slice(part.end)}
+          </>
+        ) : (
+          text
+        )}
+      </blockquote>
+      {sentence && (
+        <div className="match-note">
+          {part
+            ? "Highlighted: the part of the passage closest in wording to the selected sentence."
+            : "No part of this passage is close in wording to the sentence. The sentence may rephrase it or go beyond it."}
+        </div>
+      )}
+    </>
+  );
+}
+
+function SourcePanel({ item, turn, sentence, onCite }) {
   if (!item) {
     return (
       <aside className="source">
-        <h2>Sources</h2>
+        <h2>Source</h2>
         <p className="source-empty">
-          Select a number after a sentence to see where it comes from. The video
+          Select a sentence or a citation number to see where it comes from. The video
           plays from the exact moment the speaker said it.
         </p>
       </aside>
@@ -132,7 +351,7 @@ function SourcePanel({ item, turn, onCite }) {
   const isVideo = Boolean(item.video_id) && item.start_sec >= 0;
   return (
     <aside className="source">
-      <h2>Sources</h2>
+      <h2>Source</h2>
       {isVideo ? (
         <div className="player">
           <iframe
@@ -151,7 +370,7 @@ function SourcePanel({ item, turn, onCite }) {
         <div className="source-meta">
           {isVideo ? `At ${formatTime(item.start_sec)}` : item.date || "Date unknown"}
         </div>
-        <blockquote>{item.text}</blockquote>
+        <Passage text={item.text} sentence={sentence ? sentence.text : ""} />
         <a href={item.url} target="_blank" rel="noreferrer">
           {isVideo
             ? "Open on YouTube at this moment"
@@ -175,12 +394,9 @@ function SourcePanel({ item, turn, onCite }) {
         <ol className="source-list">
           {turn.evidence.map((e) => (
             <li key={e.id}>
-              <button className={e.id === item.id ? "current" : ""} onClick={() => onCite(e, turn)}>
+              <button className={e.id === item.id ? "current" : ""} onClick={() => onCite(e, turn, sentence)}>
                 <span className="source-number">{e.n}</span>
-                <span>
-                  {e.source_type === "tweet" ? "Post" : e.title}
-                  {e.start_sec >= 0 ? `, ${formatTime(e.start_sec)}` : e.date ? `, ${e.date}` : ""}
-                </span>
+                <span>{sourceLabel(e)}</span>
               </button>
             </li>
           ))}
@@ -199,12 +415,20 @@ export default function App() {
   const [mode, setMode] = useState("strict");
   const [rounds, setRounds] = useState(3); // 3 questions = 6 speaker turns
   const [minScore, setMinScore] = useState(0.5);
-  const [selected, setSelected] = useState(null); // { item, turnId }
+  // The sentence and source the reader picked: { item, turnId, sentenceId }.
+  // null means the stage follows the debate live.
+  const [focus, setFocus] = useState(null);
   const [suggestions, setSuggestions] = useState([]); // topics both speakers talked about
   const [suggestState, setSuggestState] = useState("idle"); // idle | loading | done
   const topicEdited = useRef(false); // true once the user typed a topic
+  // State of each speaker's feed: "standby", "connecting" or "connected".
+  const [links, setLinks] = useState({ a: "standby", b: "standby" });
+  const linkTimers = useRef([]);
+  const [elapsed, setElapsed] = useState(0); // seconds since the debate started
+  const [airedTopic, setAiredTopic] = useState(""); // topic of the debate on the stage
+  const [showOptions, setShowOptions] = useState(false);
   const { state, start, stop } = useDebate();
-  const endRef = useRef(null);
+  const recordRef = useRef(null);
   const followRef = useRef(true);
 
   // Load speakers and preset topics once.
@@ -261,64 +485,170 @@ export default function App() {
     };
   }, [a, b]);
 
-  // Keep the newest sentence in view unless the reader scrolled up.
+  // Keep the newest line of the record in view unless the reader scrolled up.
   useEffect(() => {
-    if (followRef.current && endRef.current) {
-      endRef.current.scrollIntoView({ block: "end" });
-    }
+    const box = recordRef.current;
+    if (box && followRef.current) box.scrollTop = box.scrollHeight;
   }, [state.items]);
 
+  // While a debate runs, count the seconds for the timecode on the stage.
   useEffect(() => {
-    const onScroll = () => {
-      const distance =
-        document.documentElement.scrollHeight - window.innerHeight - window.scrollY;
-      followRef.current = distance < 160;
-    };
-    window.addEventListener("scroll", onScroll, { passive: true });
-    return () => window.removeEventListener("scroll", onScroll);
-  }, []);
+    if (state.status !== "running") return undefined;
+    const begun = Date.now();
+    setElapsed(0);
+    const timer = setInterval(() => setElapsed((Date.now() - begun) / 1000), 250);
+    return () => clearInterval(timer);
+  }, [state.status]);
+
+  useEffect(() => () => linkTimers.current.forEach(clearTimeout), []);
+
+  // Before a debate, choosing other speakers puts the feeds back on standby.
+  useEffect(() => {
+    if (state.status !== "running") {
+      linkTimers.current.forEach(clearTimeout);
+      setLinks({ a: "standby", b: "standby" });
+    }
+  }, [a, b]);
+
+  function onRecordScroll() {
+    const box = recordRef.current;
+    followRef.current = box.scrollHeight - box.clientHeight - box.scrollTop < 120;
+  }
 
   const running = state.status === "running";
   const canStart = config && a && b && a !== b && topic.trim().length >= 3;
-  const sideOf = (speaker) => (state.speakers[0] && state.speakers[0].key === speaker ? "a" : "b");
+  const speakerInfo = (key) =>
+    (config && config.speakers.find((s) => s.key === key)) || { key, name: key || "", entries: 0, portrait: "" };
+
+  // During and after a debate the stage shows its two speakers; before the
+  // first debate it shows the pair chosen in the control bar.
+  const stagePair = state.speakers.length === 2 ? state.speakers.map((s) => s.key) : [a, b];
+  const sideOf = (speaker) => (speaker === stagePair[0] ? "a" : "b");
+
+  const onAir = links.a === "connected" && links.b === "connected";
+  // The record and the counters stay empty until both feeds are connected.
+  const recordItems = state.status === "running" && !onAir ? [] : state.items;
+  const turns = recordItems.filter((item) => item.kind === "turn");
+  const last = state.items[state.items.length - 1];
+
+  // What the stage shows: the picked sentence, or else the newest thing.
+  const view = useMemo(() => {
+    if (focus) {
+      const turn = turns.find((t) => t.turnId === focus.turnId);
+      const sentence = turn && turn.sentences.find((s) => s.id === focus.sentenceId);
+      if (sentence) return { kind: "sentence", turn, sentence, side: sideOf(turn.speaker) };
+    }
+    // The feeds are still being connected: hold the first lines back.
+    if (state.status === "running" && !onAir) {
+      return {
+        kind: "dialing",
+        lines: ["a", "b"].map((side, i) => {
+          const info = speakerInfo(stagePair[i]);
+          return { name: info.name, passages: info.entries, ready: links[side] === "connected" };
+        }),
+      };
+    }
+    if (!last) return { kind: "idle" };
+    if (last.kind === "host") return { kind: "host", text: last.text };
+    if (last.kind === "abstain") return { kind: "abstain", text: last.text, side: sideOf(last.speaker) };
+    if (last.sentences.length === 0) {
+      return { kind: "waiting", name: last.name, side: sideOf(last.speaker) };
+    }
+    return {
+      kind: "sentence",
+      turn: last,
+      sentence: last.sentences[last.sentences.length - 1],
+      side: sideOf(last.speaker),
+    };
+  }, [focus, state.items, state.status, minScore, links, config]);
+
+  const activeSide = view.side || "";
+  const speakingSide =
+    onAir && !focus && last && last.kind === "turn" && !last.done ? sideOf(last.speaker) : "";
+  const stageState =
+    state.status === "running" ? (onAir ? "on-air" : "connecting") : state.status === "ended" ? "ended" : "standby";
+  const shownSeconds =
+    state.status === "ended" && state.timing && state.timing.seconds !== undefined
+      ? state.timing.seconds
+      : state.status === "running"
+        ? elapsed
+        : 0;
 
   const totals = useMemo(() => {
     let sentences = 0;
     let checked = 0;
     let flagged = 0;
-    for (const item of state.items) {
-      if (item.kind !== "turn") continue;
-      for (const s of item.sentences) {
+    for (const turn of turns) {
+      for (const s of turn.sentences) {
         sentences += 1;
         if (s.verdict) checked += 1;
-        if (s.verdict && (s.verdict.spans || []).some((span) => span.score >= minScore)) flagged += 1;
+        if (sentenceState(s, minScore) === "flagged") flagged += 1;
       }
     }
     return { sentences, checked, flagged };
   }, [state.items, minScore]);
 
-  const selectedTurn =
-    selected && state.items.find((item) => item.kind === "turn" && item.turnId === selected.turnId);
+  const focusTurn = focus ? turns.find((t) => t.turnId === focus.turnId) : null;
+  const focusSentence = focusTurn ? focusTurn.sentences.find((s) => s.id === focus.sentenceId) : null;
+
+  // Show a source in the panel and put its sentence on the stage.
+  function cite(item, turn, sentence) {
+    setFocus({ item, turnId: turn.turnId, sentenceId: sentence ? sentence.id : null });
+  }
+
+  // Selecting a sentence in the record shows it on the stage with its
+  // first source.
+  function pick(turn, sentence) {
+    const item = turn.evidence.find((e) => e.n === sentence.citations[0]) || turn.evidence[0];
+    setFocus({ item, turnId: turn.turnId, sentenceId: sentence.id });
+  }
+
+  function launch(request) {
+    setFocus(null);
+    followRef.current = true;
+    // Connect the two feeds one after the other. The request to the server
+    // starts at the same moment, so the sequence fills the time until the
+    // first sentence is ready.
+    linkTimers.current.forEach(clearTimeout);
+    setLinks({ a: "connecting", b: "connecting" });
+    linkTimers.current = ["a", "b"].map((side) =>
+      setTimeout(() => setLinks((now) => ({ ...now, [side]: "connected" })), CONNECT_AFTER[side])
+    );
+    setAiredTopic(request.topic);
+    start(request);
+  }
 
   function begin(event) {
     event.preventDefault();
-    if (!canStart) return;
-    setSelected(null);
-    followRef.current = true;
-    start({ a, b, topic: topic.trim(), mode, rounds });
+    if (canStart) launch({ a, b, topic: topic.trim(), mode, rounds });
+  }
+
+  // Start the debate that is configured for demonstrations with one click.
+  function runDemo() {
+    const demo = config.demo;
+    topicEdited.current = true; // keep the demo topic when suggestions arrive
+    setA(demo.a);
+    setB(demo.b);
+    setTopic(demo.topic);
+    setMode(demo.mode);
+    setRounds(demo.rounds);
+    launch(demo);
   }
 
   return (
-    <div className="page">
+    <div className="app">
       <form className="controls" onSubmit={begin}>
-        <h1>Debate Arena</h1>
+        <div className="brand">
+          <h1>Debate Arena</h1>
+          <span className={`status status-${state.status}`}>{STATUS_LABELS[state.status]}</span>
+        </div>
         <div className="matchup">
           <select value={a} onChange={(e) => setA(e.target.value)} aria-label="First speaker" disabled={running}>
             {(config ? config.speakers : []).map((s) => (
               <option key={s.key} value={s.key}>{s.name} ({s.entries})</option>
             ))}
           </select>
-          <span className="versus">and</span>
+          <span className="versus">vs</span>
           <select value={b} onChange={(e) => setB(e.target.value)} aria-label="Second speaker" disabled={running}>
             {(config ? config.speakers : []).map((s) => (
               <option key={s.key} value={s.key}>{s.name} ({s.entries})</option>
@@ -328,7 +658,7 @@ export default function App() {
         <input
           className="topic"
           list="preset-topics"
-          value={topic}
+          value={running ? airedTopic : topic}
           onChange={(e) => {
             topicEdited.current = true;
             setTopic(e.target.value);
@@ -341,154 +671,221 @@ export default function App() {
         <datalist id="preset-topics">
           {(config ? config.topics : []).map((t) => <option key={t} value={t} />)}
         </datalist>
-        {running ? (
-          <button type="button" className="primary stop" onClick={stop}>Stop debate</button>
-        ) : (
-          <button type="submit" className="primary" disabled={!canStart}>Start debate</button>
-        )}
-        {a && b && a !== b && suggestState !== "idle" && (
-          <div className="suggestions">
-            {suggestState === "loading" ? (
-              <span>Looking for topics both of them talked about</span>
-            ) : suggestions.length === 0 ? (
-              <span>
-                These two did not talk about the same subjects. Try another pair, or
-                type your own topic.
-              </span>
-            ) : (
-              <>
-                <span>Both talked about</span>
-                {suggestions.map((item) => (
-                  <button
-                    key={`${item.a}|${item.b}`}
-                    type="button"
-                    className={`chip ${topic === item.topic ? "chip-active" : ""}`}
-                    title={`From the chapters "${item.a}" and "${item.b}"`}
-                    disabled={running}
-                    onClick={() => {
-                      topicEdited.current = false;
-                      setTopic(item.topic);
-                    }}
-                  >
-                    {item.topic}
-                  </button>
-                ))}
-              </>
-            )}
-          </div>
-        )}
-        <div className="options">
-          <label>
-            Wording
-            <select value={mode} onChange={(e) => setMode(e.target.value)} disabled={running}>
-              {Object.entries(MODE_LABELS).map(([key, label]) => (
-                <option key={key} value={key}>{label}</option>
-              ))}
-            </select>
-          </label>
-          <label>
-            Questions
-            <select value={rounds} onChange={(e) => setRounds(Number(e.target.value))} disabled={running}>
-              {[2, 3, 4, 6, 8, 12].map((n) => <option key={n} value={n}>{n}</option>)}
-            </select>
-          </label>
-          <label className="sensitivity">
-            Flag only when the detector is at least {Math.round(minScore * 100)}% sure
-            <input
-              type="range"
-              min={config ? config.detector_threshold : 0.3}
-              max={0.95}
-              step={0.05}
-              value={minScore}
-              onChange={(e) => setMinScore(Number(e.target.value))}
-            />
-          </label>
+        <div className="actions">
+          {!running && (
+            <button
+              type="button"
+              className={`quiet ${showOptions ? "is-open" : ""}`}
+              aria-expanded={showOptions}
+              onClick={() => setShowOptions((open) => !open)}
+            >
+              Options
+            </button>
+          )}
+          {running ? (
+            <button type="button" className="primary stop" onClick={stop}>Stop debate</button>
+          ) : (
+            <button type="submit" className="primary" disabled={!canStart}>Start debate</button>
+          )}
         </div>
-      </form>
-
-      {loadError && <p className="notice notice-error">{loadError}</p>}
-      {a && a === b && <p className="notice notice-error">Choose two different speakers.</p>}
-
-      <div className="layout">
-        <main className="stage">
-          {state.items.length === 0 && !running && (
-            <div className="intro">
-              <p>
-                Two people who never answered each other, debating in their own words.
-                Every sentence is built from what the speaker actually said on the
-                podcast, links back to the exact moment in the video, and is checked by
-                a detector we trained to find text the sources do not support.
-              </p>
-              {config && (
-                <p className="intro-facts">
-                  {config.entries.toLocaleString()} source passages in the database.
-                  Text is generated by {config.llm_model}, served on this machine.
-                  {config.sample_mode ? " Sample mode: the speakers and statements are invented." : ""}
-                </p>
+        {/* Everything below the main row is only needed before a debate. */}
+        {!running && (
+        <div className="options">
+          {a && b && a !== b && suggestState !== "idle" && (
+            <div className="suggestions">
+              {suggestState === "loading" ? (
+                <span>Looking for topics both of them talked about</span>
+              ) : suggestions.length === 0 ? (
+                <span>These two did not talk about the same subjects. Try another pair, or type a topic.</span>
+              ) : (
+                <>
+                  <span>Both talked about</span>
+                  {suggestions.map((item) => (
+                    <button
+                      key={`${item.a}|${item.b}`}
+                      type="button"
+                      className={`chip ${topic === item.topic ? "chip-active" : ""}`}
+                      title={`From the chapters "${item.a}" and "${item.b}"`}
+                      disabled={running}
+                      onClick={() => {
+                        topicEdited.current = false;
+                        setTopic(item.topic);
+                      }}
+                    >
+                      {item.topic}
+                    </button>
+                  ))}
+                </>
               )}
             </div>
           )}
+          {showOptions && (
+            <div className="settings">
+              <label>
+                Wording
+                <select value={mode} onChange={(e) => setMode(e.target.value)}>
+                  {Object.entries(MODE_LABELS).map(([key, label]) => (
+                    <option key={key} value={key}>{label}</option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Questions
+                <select value={rounds} onChange={(e) => setRounds(Number(e.target.value))}>
+                  {[2, 3, 4, 6, 8, 12].map((n) => <option key={n} value={n}>{n}</option>)}
+                </select>
+              </label>
+            </div>
+          )}
+        </div>
+        )}
+      </form>
 
-          {state.items.map((item, i) => {
-            if (item.kind === "host") {
-              return <p key={i} className="host"><span>Moderator</span>{item.text}</p>;
-            }
-            if (item.kind === "abstain") {
-              return <p key={i} className={`abstain abstain-${sideOf(item.speaker)}`}>{item.text}</p>;
-            }
-            return (
-              <Turn
-                key={i}
-                turn={item}
-                side={sideOf(item.speaker)}
-                minScore={minScore}
-                activeId={selected ? selected.item.id : ""}
-                onCite={(evidence) => setSelected({ item: evidence, turnId: item.turnId })}
-              />
-            );
-          })}
+      <div className="layout">
+        <main className="main">
+          <section className={`stage stage-${stageState} ${activeSide ? `stage-${activeSide}` : ""}`}>
+            <header className="stage-bar">
+              <span className={`air air-${stageState}`}>
+                {{ "on-air": "On air", connecting: "Connecting", ended: "Ended", standby: "Standby" }[stageState]}
+              </span>
+              <span className="stage-topic">{state.status === "idle" ? "" : airedTopic}</span>
+              <span className="stage-clock">{timecode(shownSeconds)}</span>
+            </header>
+            <Lectern
+              speaker={speakerInfo(stagePair[0])}
+              side="a"
+              link={links.a}
+              active={activeSide === "a"}
+              speaking={speakingSide === "a"}
+            />
 
-          {state.status === "ended" && (
-            <p className="notice">
-              {END_MESSAGES[state.endReason] || "The debate ended."}
-              {state.timing && state.timing.seconds !== undefined && (
-                <span className="timing">
-                  {state.timing.turns} turns and {state.timing.sentences} sentences in{" "}
-                  {state.timing.seconds.toFixed(1)} s
-                  {state.timing.first_sentence_seconds != null
-                    ? `, first sentence after ${state.timing.first_sentence_seconds.toFixed(1)} s`
-                    : ""}
-                  {state.timing.detector_ms_mean != null
-                    ? `. Detector: ${Math.round(state.timing.detector_ms_mean)} ms per sentence on average, ${Math.round(state.timing.detector_ms_max)} ms at most.`
-                    : "."}
-                </span>
+            <div className="stage-center">
+              {loadError && <p className="notice notice-error">{loadError}</p>}
+              {a && a === b && <p className="notice notice-error">Choose two different speakers.</p>}
+              {view.kind === "idle" ? (
+                <div className="intro">
+                  <p>
+                    Two people who never answered each other, debating in their own words.
+                    Every sentence is built from what they said on the podcast, linked to the
+                    exact moment in the video, and checked by a detector we trained.
+                  </p>
+                  {config && config.demo && (
+                    <button type="button" className="primary demo" onClick={runDemo}>
+                      Run the demo debate
+                    </button>
+                  )}
+                  {config && (
+                    <p className="intro-facts">
+                      {config.entries.toLocaleString()} source passages. Text by {config.llm_model},
+                      served on this machine.
+                      {config.sample_mode ? " Sample mode: speakers and statements are invented." : ""}
+                    </p>
+                  )}
+                </div>
+              ) : (
+                <Caption view={view} minScore={minScore} onCite={cite} />
               )}
-            </p>
-          )}
-          {state.status === "error" && (
-            <p className="notice notice-error">
-              {state.error} Check that the server and the language model are running, then start again.
-            </p>
-          )}
-          <div ref={endRef} className="stage-end" />
+              {focus && running && (
+                <button className="live-button" onClick={() => setFocus(null)}>Back to live</button>
+              )}
+            </div>
+
+            <Lectern
+              speaker={speakerInfo(stagePair[1])}
+              side="b"
+              link={links.b}
+              active={activeSide === "b"}
+              speaking={speakingSide === "b"}
+            />
+          </section>
+
+          <dl className="tally">
+            <div><dt>Sentences</dt><dd>{totals.sentences}</dd></div>
+            <div><dt>Checked</dt><dd>{totals.checked}</dd></div>
+            <div><dt>Flagged</dt><dd className={totals.flagged ? "tally-flagged" : ""}>{totals.flagged}</dd></div>
+            {/* The slider sits next to the count it changes. It can be moved
+                during and after a debate. */}
+            <div className="tally-control">
+              <dt><label htmlFor="min-score">Flag when at least {Math.round(minScore * 100)}% sure</label></dt>
+              <dd>
+                <input
+                  id="min-score"
+                  type="range"
+                  min={config ? config.detector_threshold : 0.3}
+                  max={0.95}
+                  step={0.05}
+                  value={minScore}
+                  onChange={(e) => setMinScore(Number(e.target.value))}
+                />
+              </dd>
+            </div>
+            <div>
+              <dt>Time</dt>
+              <dd>{state.timing && state.timing.seconds !== undefined ? `${state.timing.seconds.toFixed(1)} s` : "-"}</dd>
+            </div>
+            <div>
+              <dt>First sentence</dt>
+              <dd>
+                {state.timing && state.timing.first_sentence_seconds != null
+                  ? `${state.timing.first_sentence_seconds.toFixed(1)} s`
+                  : "-"}
+              </dd>
+            </div>
+            <div>
+              <dt>Detector, per sentence</dt>
+              <dd>
+                {state.timing && state.timing.detector_ms_mean != null
+                  ? `${Math.round(state.timing.detector_ms_mean)} ms`
+                  : "-"}
+              </dd>
+            </div>
+          </dl>
+
+          <section className="record" ref={recordRef} onScroll={onRecordScroll} aria-label="Record of the debate">
+            {recordItems.length === 0 && (
+              <p className="record-empty">The record of the debate appears here, sentence by sentence.</p>
+            )}
+            {recordItems.map((item, i) => {
+              if (item.kind === "host") {
+                return <p key={i} className="host"><span>Moderator</span>{item.text}</p>;
+              }
+              if (item.kind === "abstain") {
+                return <p key={i} className={`abstain abstain-${sideOf(item.speaker)}`}>{item.text}</p>;
+              }
+              return (
+                <RecordTurn
+                  key={i}
+                  turn={item}
+                  side={sideOf(item.speaker)}
+                  minScore={minScore}
+                  focus={focus}
+                  onPick={pick}
+                  onCite={cite}
+                />
+              );
+            })}
+            {state.status === "ended" && (
+              <p className="notice">{END_MESSAGES[state.endReason] || "The debate ended."}</p>
+            )}
+            {state.status === "error" && (
+              <p className="notice notice-error">
+                {state.error} Check that the server and the language model are running, then start again.
+              </p>
+            )}
+          </section>
         </main>
 
         <div className="side">
           <SourcePanel
-            item={selected ? selected.item : null}
-            turn={selectedTurn}
-            onCite={(evidence, turn) => setSelected({ item: evidence, turnId: turn.turnId })}
+            item={focus ? focus.item : null}
+            turn={focusTurn}
+            sentence={focusSentence}
+            onCite={cite}
           />
-          {totals.sentences > 0 && (
-            <dl className="tally">
-              <div><dt>Sentences</dt><dd>{totals.sentences}</dd></div>
-              <div><dt>Checked</dt><dd>{totals.checked}</dd></div>
-              <div><dt>Flagged</dt><dd className={totals.flagged ? "tally-flagged" : ""}>{totals.flagged}</dd></div>
-            </dl>
-          )}
           <p className="disclosure">
-            Speaker text is written by a language model from the cited passages. It is not
-            a quotation. Moderator lines are generated and are not checked.
+            Speaker text is written by a language model from the cited passages. It is not a
+            quotation. Portraits are the thumbnails of the cited episodes. Moderator lines are
+            generated and are not checked.
           </p>
         </div>
       </div>

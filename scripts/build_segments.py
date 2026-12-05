@@ -27,7 +27,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from app.config import load_settings, load_sources  # noqa: E402
 from app.ingest import lex, tweets  # noqa: E402
 from app.ingest.segment import (captions_to_turns, episode_segments,  # noqa: E402
-                                speaker_key, turns_to_segments)
+                                portrait_videos, speaker_key, turns_to_segments)
 
 REQUIRED_ENTRIES = 10_000
 
@@ -150,7 +150,9 @@ def main():
             f.write(json.dumps(segment.to_dict(), ensure_ascii=False) + "\n")
 
     counts = Counter(s.speaker for s in segments)
+    portraits = portrait_videos(segments, sources.get("portraits"))
     speakers = {key: {"name": names.get(key, key), "entries": counts[key],
+                      "portrait": portraits.get(key, ""),
                       "episodes": episodes.get(key, 0)}
                 for key in sorted(counts)}
     with open(settings.data_dir / "speakers.json", "w", encoding="utf-8") as f:
@@ -164,6 +166,8 @@ def main():
     print(f"  speakers: {len(counts)} "
           f"({offered} with at least {settings.min_speaker_entries} entries)")
     print(f"  words: {words:,} (mean {words // max(1, len(segments))} per entry)")
+    print(f"  speakers with a portrait (episode thumbnail): "
+          f"{sum(1 for info in speakers.values() if info['portrait'])}")
     print("  speakers with the most entries:")
     for key, n in counts.most_common(15):
         print(f"    {speakers[key]['name']:28s} {n:5d}  ({speakers[key]['episodes']} episodes)")

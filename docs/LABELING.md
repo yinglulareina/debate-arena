@@ -68,7 +68,31 @@ Evidence used in the examples:
   Each word is supported, so the detector cannot catch this. We cover it in
   the human rating instead.
 
-## 6. In-domain test set format
+## 6. How to label
+
+```bash
+python scripts/label.py --annotator <your name>
+# open http://localhost:8010
+```
+
+The page shows one sentence and its evidence. Select the unsupported words
+with the mouse; the selection is widened to whole words. Press Enter to save
+and go on, or S if everything is supported. Labels are saved after every
+sentence in `eval/labels_<your name>.jsonl`, so you can stop at any time.
+Both of us label all sentences without looking at the other's labels.
+
+Then:
+
+```bash
+python scripts/label_agreement.py ying yongxuan           # agreement + list of differences
+python scripts/label_agreement.py ying yongxuan --merge   # after resolving: final test set
+python scripts/eval_detector.py detector.detector_nli     # score a detector on the test set
+```
+
+We report sentence-level agreement (raw and Cohen's kappa) and word-level F1
+between the two annotators before resolving differences.
+
+## 7. In-domain test set format
 
 `scripts/export_samples.py` writes unlabeled records to `eval/samples.jsonl`.
 The labeled version is `eval/indomain_labeled.jsonl`, one JSON object per line:

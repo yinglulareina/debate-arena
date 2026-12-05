@@ -20,3 +20,6 @@ weights/
 # Frontend
 node_modules/
 frontend/dist/
+
+# Working file of scripts/label_agreement.py
+eval/disagreements.txt

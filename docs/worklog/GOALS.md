@@ -17,15 +17,12 @@ Updated 2026-11-27.
 
 ## Next steps, in order
 
-Updated 2026-11-29. Done since the first version: real data pipeline
-(29,956 entries from 125 transcripts), first debates with the local LLM,
-topic suggestions, sample export script.
+Updated 2026-12-03 (demo: Dec 7).
 
-1. Export samples (`scripts/export_samples.py`) and hand `eval/samples.jsonl`
-   to the detector side; label 150-200 sentences together (see D20).
-2. Docker build on the laptop, then GCP deployment (target: Dec 4-5).
-3. Plug in the trained detector (`DETECTOR_MODULE=detector.detector`).
-4. Fix the demo pair and topic; rehearse; record a backup video.
-5. Retrieval evaluation (Recall@k) and latency table for the report
-   (`data/latency.jsonl` collects the numbers; target: 6 turns in 30 s on
-   the GPU machine).
+1. Docker build on the laptop; GCP VM with GPU; run the demo there.
+2. Label the 170 sentences (both of us), agreement, final test set.
+3. Evaluate the NLI baseline now; evaluate the trained detector when it
+   arrives and plug it in (`DETECTOR_MODULE=detector.detector`).
+4. Measure latency on the GPU machine (target: 6 turns in 30 s).
+5. Fix the demo pair and topic; rehearse; record a backup video.
+6. Report, system diagram, slides.

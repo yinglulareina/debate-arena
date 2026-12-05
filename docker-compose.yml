@@ -9,6 +9,14 @@
 # Download the LLM: docker compose exec ollama ollama pull llama3.1:8b
 # On a machine with an NVIDIA GPU add the GPU file:
 #   docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d --build
+# APP_PORT sets the public port (default 8000). On the GCP VM we use 80,
+# because the default firewall rule "default-allow-http" opens only port 80:
+#   APP_PORT=80 docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d --build
+#
+# On a Mac, containers cannot use the GPU, so an LLM inside Docker is slow.
+# Use the Ollama app that runs natively on the Mac and start only the app
+# container:
+#   OLLAMA_URL=http://host.docker.internal:11434 docker compose up -d --no-deps app
 
 services:
   ollama:
@@ -20,9 +28,11 @@ services:
   app:
     build: .
     ports:
-      - "8000:8000"
+      - "${APP_PORT:-8000}:8000"
     environment:
-      OLLAMA_HOST: http://ollama:11434
+      # Default: the Ollama container below. Set OLLAMA_URL to use another
+      # Ollama server, for example the one running natively on a Mac.
+      OLLAMA_HOST: ${OLLAMA_URL:-http://ollama:11434}
       LLM_MODEL: ${LLM_MODEL:-llama3.1:8b}
       DETECTOR_MODULE: ${DETECTOR_MODULE:-detector.detector_stub}
       DETECTOR_MODEL: ${DETECTOR_MODEL:-}
