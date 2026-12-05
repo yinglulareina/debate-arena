@@ -2,7 +2,8 @@
 CS 6120 Final Project - Debate Arena
 Team: Ying Lu (lu.y7), Yongxuan Li (li.yongx)
 
-Evaluate a trained detector on a RAGTruth split.
+Evaluate a trained detector on a RAGTruth split (train, val or test).
+For the labeled in-domain set, use scripts/eval_detector.py.
 
 Reports token-level and sentence-level precision, recall and F1 for the
 unsupported class. A sentence counts as unsupported if any of its tokens is
@@ -11,7 +12,7 @@ probabilities to preds_<split>.jsonl in the model folder, so the threshold
 can be tuned later without running the model again.
 
 Usage:
-    python scripts/eval_detector.py --model /content/drive/MyDrive/detector-run1/best --split test
+    python scripts/eval_ragtruth.py --model /content/drive/MyDrive/detector-run1/best --split test
 """
 
 import argparse
