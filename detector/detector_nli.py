@@ -89,6 +89,10 @@ class Detector:
         self.tokenizer = AutoTokenizer.from_pretrained(name)
         self.model = AutoModelForSequenceClassification.from_pretrained(name)
         self.model.to(device).eval()
+        if str(device).startswith("cuda"):
+            # Half precision uses the tensor cores of the GPU and makes each
+            # call several times faster; the scores change only slightly.
+            self.model.half()
         # The position of the entailment class differs between NLI models.
         labels = {index: label.lower() for index, label in self.model.config.id2label.items()}
         matches = [index for index, label in labels.items() if "entail" in label]
@@ -105,7 +109,7 @@ class Detector:
             max_length=512, padding=True, return_tensors="pt").to(self.device)
         with self.torch.no_grad():
             logits = self.model(**batch).logits
-        probabilities = self.torch.softmax(logits, dim=-1)[:, self.entailment]
+        probabilities = self.torch.softmax(logits.float(), dim=-1)[:, self.entailment]
         return [float(p) for p in probabilities.cpu()]
 
     def unsupported(self, texts, evidence):
