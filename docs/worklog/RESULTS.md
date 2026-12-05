@@ -163,3 +163,27 @@ decided against all five evidence passages (eval/adjudication.md): 17 kept
 as unsupported, 2 of them with a narrower span, and 7 judged supported.
 The final test set eval/indomain_labeled.jsonl has 170 sentences, 58 of
 them with an unsupported span.
+
+## 2026-12-05: NLI baseline on the final test set
+
+`scripts/eval_detector.py detector.detector_nli --device cuda` on the T4,
+fp16, final test set (170 sentences, 58 unsupported), threshold 0.5:
+
+| Subset | n | Sentence P | Sentence R | Sentence F1 | Word P | Word R | Word F1 |
+|---|---|---|---|---|---|---|---|
+| All | 170 | 0.797 | 0.810 | 0.803 | 0.534 | 0.774 | 0.632 |
+| Rewrite | 90 | 0.805 | 0.786 | 0.795 | 0.513 | 0.765 | 0.614 |
+| Strict | 80 | 0.778 | 0.875 | 0.824 | 0.581 | 0.792 | 0.671 |
+
+Time per sentence: mean 71 ms, median 46 ms, max 273 ms. Half precision
+made the detector about 5 times faster than fp32 (mean 385 ms before).
+
+Threshold sweep (sentence F1 / word F1): 0.1 0.783/0.576, 0.2 0.812/0.596,
+0.3 0.784/0.597, 0.4 0.810/0.614, 0.5 0.803/0.632, 0.6 0.779/0.625,
+0.7 0.748/0.615, 0.8 0.733/0.627, 0.9 0.652/0.562. 0.5 has the best word
+F1 and a sentence F1 close to the best, so it stays the default (it is also
+the default of the slider in the UI).
+
+Word-level precision (0.534) is the weak point: the detector marks whole
+clauses, while the annotators mark only the unsupported words. The human
+agreement before adjudication (word F1 0.675) gives a rough ceiling.
