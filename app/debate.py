@@ -37,8 +37,8 @@ from app import prompts
 from app.sentences import SentenceStream, parse_citations
 
 TEMPERATURE = {"strict": 0.2, "rewrite": 0.8}
-MAX_TURN_TOKENS = 170      # about 4 sentences
-MAX_TURN_SENTENCES = 5     # hard stop if the model keeps writing
+MAX_TURN_TOKENS = 150      # about 4 sentences of at most 30 words
+MAX_TURN_SENTENCES = 4     # hard stop, same limit as in the prompt
 
 
 @dataclass

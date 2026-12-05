@@ -204,3 +204,7 @@ it shares the GPU with the LLM. The whole debate is at the 30 s target.
 Problem found: with temperature 0 the LLM copied the field label of the
 answer format, so suggested topics read "question: Should AI be
 open-sourced?". The parser now removes such labels.
+
+Change after these runs: at most 4 sentences per speaker turn (was 5) and a
+token limit of 150 (was 170), the same limit the prompt already asks for.
+This saves a few seconds per debate; to be measured again.

@@ -244,7 +244,7 @@ def test_long_and_unfinished_turns(index, sample):
 
     events = run_debate(index, sample, llm=EndlessLLM(), topic="open models", max_rounds=1)
     per_turn = [e for e in events if e["type"] == "sentence" and e["turn_id"] == 1]
-    assert len(per_turn) == 5   # hard limit on sentences per turn
+    assert len(per_turn) == 4   # hard limit on sentences per turn
 
 
 def test_collect_samples(index, sample):
