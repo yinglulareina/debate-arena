@@ -94,3 +94,39 @@ Observed problems and what we changed:
 | The last sentence of a long turn was cut in the middle | A rest without end punctuation is dropped |
 | The model copied 2-3 sentences and cited only after the last one | Earlier uncited sentences receive the citation of the next cited sentence |
 | Suggested topics matched unrelated chapters ("Merging with AI" with "Llama 3") and named people | Matching now uses title similarity plus centered content similarity; the prompt forbids names |
+
+## 2026-12-05: detector trained on RAGTruth (run 1)
+
+ModernBERT-base, token classification, 2 epochs on a Colab T4 (76 min),
+learning rate 5e-5, effective batch 16, max length 1024. Data and labels as
+in D21. Scripts: `scripts/train_detector.py`, `eval_ragtruth.py`,
+`tune_threshold.py`; notebook `notebooks/train_detector.ipynb`.
+
+### Training
+| Epoch | Val loss | Val token F1 | Val sentence F1 |
+|---|---|---|---|
+| 1 | 0.151 | 0.515 | 0.506 |
+| 2 (kept) | 0.158 | 0.549 | 0.552 |
+
+### Threshold
+Swept 0.05 to 0.95 on val. Both sentence F1 and token F1 are highest at
+**0.2**; it is stored as `detector_threshold` in the model's `config.json`.
+The model is cautious at 0.5 (precision well above recall), so a lower
+threshold trades some precision for recall.
+
+### RAGTruth test (8,346 sentences; 1,489 longer than 1024 tokens skipped)
+| Threshold | Token P | Token R | Token F1 | Sentence P | Sentence R | Sentence F1 |
+|---|---|---|---|---|---|---|
+| 0.5 | 0.723 | 0.447 | 0.552 | 0.692 | 0.463 | 0.555 |
+| 0.2 (tuned) | 0.633 | 0.535 | **0.580** | 0.582 | 0.543 | **0.562** |
+
+Not directly comparable with published RAGTruth numbers: we score single
+sentences, use only QA and Summary, and skip inputs over 1024 tokens.
+
+### First look at in-domain text
+On the contract-test example ("LeCun argues that LLMs lack a world model and
+will reach AGI by 2030.") the added claim "will reach AGI by 2030" gets
+0.97-0.99, but the supported part and the reporting phrase "LeCun argues
+that" also get 0.5-0.85. RAGTruth has no speaker-attributed or first-person
+sentences, so this shift is expected; step 7 measures it on the labelled
+in-domain set.
