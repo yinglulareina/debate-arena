@@ -31,9 +31,10 @@ labeled, not checked) asks the questions and hands over.
 | `app/topics.py` | Topic suggestions for a pair of speakers |
 | `app/llm.py`, `app/prompts.py` | Ollama client and prompts |
 | `app/server.py` | FastAPI server with a Server-Sent Events stream |
-| `detector/` | Hallucination detector (interface in `docs/INTERFACE.md`) |
+| `detector/` | Hallucination detectors behind one interface (`docs/INTERFACE.md`): stub, pretrained NLI baseline, trained model |
+| `eval/` | Real detector inputs, human labels and the labeled test set |
 | `frontend/` | React page |
-| `scripts/` | Data pipeline: fetch, build segments, build index |
+| `scripts/` | Data pipeline (fetch, build segments, build index), sample export, labeling page, agreement and detector evaluation |
 | `config/sources.json` | Speakers and data sources |
 | `tests/` | Unit tests and detector contract tests |
 | `docs/worklog/` | Goals, decisions, problems and results |
@@ -86,6 +87,13 @@ docker compose exec ollama ollama pull llama3.1:8b
 # docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d --build
 ```
 
+On a Mac, Docker cannot use the GPU. Run Ollama natively and start only the
+app container:
+
+```bash
+OLLAMA_URL=http://host.docker.internal:11434 docker compose up -d --no-deps app
+```
+
 The `data/` folder (segments and the vector database) is mounted into the
 container, so build it first with the scripts above, or run them inside the
 container: `docker compose exec app python scripts/fetch_data.py` and so on.
@@ -99,7 +107,7 @@ All settings are environment variables (see `app/config.py`).
 | `LLM_MODEL` | `llama3.1:8b` | Model tag served by Ollama |
 | `OLLAMA_HOST` | `http://localhost:11434` | Ollama server |
 | `EMBED_MODEL` | `sentence-transformers/all-MiniLM-L6-v2` | Embedding model |
-| `DETECTOR_MODULE` | `detector.detector_stub` | Set to `detector.detector` for the trained model |
+| `DETECTOR_MODULE` | `detector.detector_stub` | `detector.detector` = trained model, `detector.detector_nli` = pretrained NLI baseline |
 | `DETECTOR_MODEL` | empty | Path or hub id of the detector weights |
 | `DETECTOR_DEVICE` | `cpu` | `cuda`, `mps` or `cpu` |
 | `MIN_SIMILARITY` | `0.30` | Below this a speaker abstains |
@@ -126,3 +134,8 @@ DETECTOR_MODULE=detector.detector DETECTOR_MODEL=<path> pytest tests/test_contra
 
 The raw data is not stored in this repository; `scripts/fetch_data.py`
 downloads it.
+
+Speaker portraits are the YouTube thumbnails of the cited episodes. They are
+loaded from YouTube by the page and are not stored here. They belong to
+their owners and are used only to identify the speaker in this course
+project.

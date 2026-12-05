@@ -94,3 +94,14 @@ Observed problems and what we changed:
 | The last sentence of a long turn was cut in the middle | A rest without end punctuation is dropped |
 | The model copied 2-3 sentences and cited only after the last one | Earlier uncited sentences receive the citation of the next cited sentence |
 | Suggested topics matched unrelated chapters ("Merging with AI" with "Llama 3") and named people | Matching now uses title similarity plus centered content similarity; the prompt forbids names |
+
+## 2026-12-03: Docker and first latency numbers
+
+- `docker compose build` works (about 5 minutes). The app container runs on
+  the laptop with the natively running Ollama
+  (`OLLAMA_URL=http://host.docker.internal:11434`), reads the mounted
+  `data/` folder (139 speakers offered) and completes a debate.
+- Latency on the laptop (Apple M5, llama3.1:8b, strict mode, 3 questions):
+  6 turns and 24 sentences in 24.9 s, first sentence after 3.0 s. The
+  proposal target is 30 s for 6 turns. Detector time is not meaningful yet
+  (stub). Still to measure on the GCP GPU.

@@ -197,3 +197,86 @@ The proposal was accepted with three notes. What we do about each:
      panel now also has a link to the transcript page that scrolls to and
      highlights the passage, and shows the database entry id and the raw
      file the entry was built from (`data/raw/lex/<episode>.html`).
+
+## D21. NLI baseline detector, labeling tool and evaluation scripts (2026-12-03)
+- `detector/detector_nli.py` is the sentence-level NLI baseline promised in
+  the proposal. It uses a public pretrained NLI model without any training
+  by us: each retrieved segment is the premise, the generated sentence is
+  the hypothesis, and the unsupported score is 1 - max P(entailment). For a
+  rough location it checks the clauses of an unsupported sentence one by
+  one. It follows the same interface as the trained detector.
+- It has a second role: if the trained detector is not ready for the demo,
+  the app can run with `DETECTOR_MODULE=detector.detector_nli` and still
+  show real verdicts. In that case the report and the presentation must say
+  clearly that the demo uses the pretrained baseline, not our own model.
+- `scripts/label.py` is a local page for labeling spans with the mouse. Each
+  annotator writes an own file, so we label independently.
+- `scripts/label_agreement.py` reports agreement and lists differences;
+  `scripts/eval_detector.py` scores any detector on the labeled set
+  (sentence level and word level, per generation mode, by threshold, with
+  time per sentence). These produce the numbers for the evaluation section.
+
+## D22. Three interface changes for the demonstration (2026-12-03)
+The live demo is about one minute, so the page has to show two things fast:
+a sentence is caught as unsupported, and a supported sentence can be checked.
+- Selecting a citation highlights the part of the source passage that is
+  closest in wording to that sentence (`frontend/src/match.js`). This is a
+  plain word-overlap aid for the reader, separate from the detector; when
+  nothing is close, the page says that the sentence may rephrase the passage
+  or go beyond it.
+- A flagged span shows a readable note on hover or keyboard focus instead
+  of the browser's small default tooltip.
+- "Run the demo debate" starts a configured pair, topic and mode with one
+  click (`demo` in `config/sources.json`). The demo uses rewrite mode,
+  because that is where unsupported text is most likely to appear.
+
+## D23. Stage layout with portraits (2026-12-03)
+The page went through three looks in one evening: light chat bubbles, a
+black terminal look (rejected: it read like a code editor), and the current
+one, a black broadcast stage. The lesson was that changing colours did not
+help while the page was still a column of chat bubbles; the structure had
+to change.
+- The page fills the window. On top is the stage: a portrait of each
+  speaker and, between them, the sentence being said right now in large
+  type with a stamp, "Verified" or "Unsupported". Large type and one focus
+  at a time suit a one-minute demo on a projector.
+- Below the stage is the record, an annotated transcript without bubbles.
+  Selecting a sentence there puts it on the stage and opens its source.
+- A strip of numbers shows sentences, checked, flagged, total time, time to
+  the first sentence and detector time per sentence.
+
+## D24. Portraits from episode thumbnails (2026-12-03)
+- A speaker's portrait is the thumbnail of an episode in which the speaker
+  was the only guest (`portrait_videos` in `app/ingest/segment.py`). The
+  thumbnails have one style: black background, the guest's face on the
+  right, text on the left. The page shows the right part only, in grey with
+  a colour wash, so no image editing is needed.
+- Checked by eye on all 139 offered speakers: 108 have an own episode with
+  a portrait thumbnail; 3 more are set by hand in `portraits` of
+  `config/sources.json` (multi-guest episodes whose thumbnail shows only
+  them); 28 guests of panel episodes get initials.
+- No image file is stored in the repository. The page loads the thumbnails
+  from YouTube, the same way it embeds the cited video.
+- We use real photos only as still portraits next to a statement that the
+  text is written by a language model and is not a quotation. We decided
+  against animated or generated likenesses: a moving face that speaks
+  generated words would work against the point of the project.
+- Found on the way: the host is labeled "Lex" in one episode and was
+  counted as a guest. Fixed (`HOSTS` in `app/ingest/segment.py`).
+
+## D25. Studio look with a short "connecting" sequence (2026-12-04)
+
+- The stage now reads as the studio of a live broadcast with two remote
+  guests: each speaker has a feed (portrait in a frame with a signal tag),
+  and a strip on top shows an on-air sign, the topic and a running clock.
+- When a debate starts, the two feeds connect one after the other (0.8 s
+  and 1.4 s). The request to the server is sent at the same moment, so the
+  sequence covers the time the server needs for retrieval and the first
+  sentence. It does not add waiting time; measured latency is unchanged
+  because it is taken on the server.
+- The lines shown while connecting are real numbers (passages in the
+  database per speaker), not invented progress text.
+- The record and the counters stay empty until both feeds are connected,
+  so no text appears before the "on air" sign.
+- Light on the speaker who has the floor is plain white. Colour keeps its
+  meaning: green = verified, red = unsupported, blue = selected or link.
