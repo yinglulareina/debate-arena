@@ -7,8 +7,9 @@ Tests for parsing and segmenting the raw data.
 
 from app.ingest import lex, tweets
 from app.ingest.clean import clean_post, clean_text
+from app.schema import Segment
 from app.ingest.segment import (captions_to_turns, episode_guests, episode_segments,
-                                speaker_key, turns_to_segments)
+                                portrait_videos, speaker_key, turns_to_segments)
 
 LONG = ("We need systems that learn how the world works. " * 30).strip()
 
@@ -109,6 +110,9 @@ def test_episode_guests_and_segments():
     turns.append({"speaker": "Speaker 1", "start_sec": 1300.0, "text": answer})
     turns.append({"speaker": "Brief Visitor", "start_sec": 1310.0, "text": answer})
     assert episode_guests(turns) == ["Jane Doe", "John Roe"]
+    # The host is sometimes labeled by first name only; still not a guest.
+    assert episode_guests(turns + [{"speaker": "Lex", "start_sec": 0.0, "text": "Hi"}] * 20) == [
+        "Jane Doe", "John Roe"]
 
     guests = episode_segments(turns, "Episode", "https://example.com/e/", "vid12345678")
     assert set(guests) == {"Jane Doe", "John Roe"}
@@ -117,6 +121,19 @@ def test_episode_guests_and_segments():
     assert guests["John Roe"][0].id == "john-roe-lex-vid12345678-0000"
     ids = [s.id for found in guests.values() for s in found]
     assert len(ids) == len(set(ids))
+
+
+def test_portrait_videos():
+    def make(speaker, video, n):
+        return [Segment(id=f"{speaker}-{video}-{i}", speaker=speaker, source_type="podcast",
+                        title="T", url="u", text="x", video_id=video) for i in range(n)]
+    segments = (make("solo", "vidA", 3) + make("solo", "vidB", 5)      # two own episodes
+                + make("solo", "panel", 9) + make("guest", "panel", 4)  # shared episode
+                + make("other", "panel", 2))
+    portraits = portrait_videos(segments)
+    # The own episode with the most segments wins; a shared episode never counts.
+    assert portraits == {"solo": "vidB"}
+    assert portrait_videos(segments, {"guest": "panel"}) == {"solo": "vidB", "guest": "panel"}
 
 
 def test_captions_to_turns():

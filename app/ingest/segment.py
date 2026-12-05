@@ -19,7 +19,8 @@ MIN_WORDS = 25    # shorter pieces carry too little content to cite
 MIN_GUEST_TURNS = 10   # labels with fewer turns are not real guests
 
 # Labels that are not a guest: the host and unnamed voices ("Speaker 1").
-HOST = "Lex Fridman"
+# The host is labeled "Lex Fridman" in most episodes and "Lex" in a few.
+HOSTS = {"lex fridman", "lex"}
 UNNAMED = re.compile(r"^(speaker|guest|unknown|audience|interviewer|music)( \d+)?$",
                      re.IGNORECASE)
 
@@ -34,10 +35,37 @@ def episode_guests(turns):
     counts = {}
     for turn in turns:
         name = turn["speaker"].strip()
-        if name and name != HOST and not UNNAMED.match(name):
+        if name and name.lower() not in HOSTS and not UNNAMED.match(name):
             counts[name] = counts.get(name, 0) + 1
     return [name for name, n in sorted(counts.items(), key=lambda item: -item[1])
             if n >= MIN_GUEST_TURNS]
+
+
+def portrait_videos(segments, overrides=None):
+    """
+    Choose one video per speaker whose thumbnail can serve as a portrait.
+
+    The thumbnail of an episode shows its guest, so it can stand for a
+    speaker only if the speaker was the only guest. Among those episodes we
+    take the one with the most segments. Speakers who only appear in
+    episodes with several guests get no portrait, unless one is given in
+    overrides (speaker key -> video id).
+    """
+    per_speaker = {}   # speaker -> {video id: number of segments}
+    guests = {}        # video id -> set of speakers
+    for segment in segments:
+        if not segment.video_id:
+            continue
+        counts = per_speaker.setdefault(segment.speaker, {})
+        counts[segment.video_id] = counts.get(segment.video_id, 0) + 1
+        guests.setdefault(segment.video_id, set()).add(segment.speaker)
+    portraits = {}
+    for speaker, counts in per_speaker.items():
+        solo = [video for video in counts if len(guests[video]) == 1]
+        if solo:
+            portraits[speaker] = max(solo, key=lambda video: counts[video])
+    portraits.update(overrides or {})
+    return portraits
 
 
 def episode_segments(turns, title, url, video_id):
