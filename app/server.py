@@ -57,12 +57,14 @@ def build_components(settings):
             "llm": FakeLLM(delay=0.04),
             "detector": detector,
             "names": {k: v["name"] for k, v in sample["speakers"].items()},
+            "portraits": {},
             "topics": sample["preset_topics"],
             "min_similarity": 0.05,   # hash embeddings give low similarities
             "min_topic_similarity": 0.3,
             "min_topic_support": 0.0,
             "min_entries": 1,
             "default_pair": [],
+            "demo": sample.get("demo"),
             "llm_model": "sample text (no model)",
         }
 
@@ -76,12 +78,15 @@ def build_components(settings):
         "llm": OllamaLLM(settings.ollama_host, settings.llm_model),
         "detector": detector,
         "names": {key: info["name"] for key, info in speakers.items()},
+        # YouTube video id whose thumbnail shows the speaker, or "".
+        "portraits": {key: info.get("portrait", "") for key, info in speakers.items()},
         "topics": sources.get("preset_topics", []),
         "min_similarity": settings.min_similarity,
         "min_topic_similarity": 0.6,
         "min_topic_support": float(os.environ.get("MIN_TOPIC_SUPPORT", "0.35")),
         "min_entries": settings.min_speaker_entries,
         "default_pair": sources.get("default_pair", []),
+        "demo": sources.get("demo"),
         "llm_model": settings.llm_model,
     }
 
@@ -156,12 +161,18 @@ def create_app(settings=None, components=None):
         parts = request.app.state.parts
         counts = request.app.state.counts
         # Offer only speakers with enough material for a few rounds.
-        speakers = [{"key": key, "name": name, "entries": counts.get(key, 0)}
+        speakers = [{"key": key, "name": name, "entries": counts.get(key, 0),
+                     "portrait": parts["portraits"].get(key, "")}
                     for key, name in sorted(parts["names"].items(), key=lambda kv: kv[1])
                     if counts.get(key, 0) >= parts["min_entries"]]
+        # The one-click demo is offered only if both of its speakers exist.
+        demo = parts.get("demo")
+        if demo and not all(counts.get(demo.get(side)) for side in ("a", "b")):
+            demo = None
         return {
             "speakers": speakers,
             "default_pair": parts["default_pair"],
+            "demo": demo,
             "topics": parts["topics"],
             "modes": ["strict", "rewrite"],
             "entries": sum(counts.values()),

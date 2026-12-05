@@ -4,6 +4,18 @@
     "elon-musk",
     "yann-lecun"
   ],
+  "demo": {
+    "a": "elon-musk",
+    "b": "yann-lecun",
+    "topic": "Should AI be open-sourced?",
+    "mode": "rewrite",
+    "rounds": 3
+  },
+  "portraits": {
+    "dario-amodei": "ugvHCXCOmm4",
+    "sundar-pichai": "9V6tWC4CdFQ",
+    "ezra-klein": "DTPSeeKokdo"
+  },
   "extra_lex_transcripts": [],
   "youtube_talks": [],
   "post_datasets": [],

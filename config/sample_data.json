@@ -326,5 +326,12 @@
    "date": "2026-03-15",
    "chapter": "Jobs and automation"
   }
- ]
+ ],
+ "demo": {
+  "a": "alex",
+  "b": "blake",
+  "topic": "Should powerful models be open?",
+  "mode": "rewrite",
+  "rounds": 2
+ }
 }

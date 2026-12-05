@@ -290,6 +290,8 @@ def test_http_stream(monkeypatch):
         config = client.get("/api/config").json()
         assert [s["key"] for s in config["speakers"]] == ["alex", "blake"]
         assert config["entries"] == 24 and config["sample_mode"] is True
+        assert config["demo"] == {"a": "alex", "b": "blake", "mode": "rewrite", "rounds": 2,
+                                  "topic": "Should powerful models be open?"}
 
         topics = client.get("/api/topics", params={"a": "alex", "b": "blake"}).json()["topics"]
         assert topics and all(t["topic"].endswith("?") for t in topics)
