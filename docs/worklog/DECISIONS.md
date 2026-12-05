@@ -197,3 +197,42 @@ The proposal was accepted with three notes. What we do about each:
      panel now also has a link to the transcript page that scrolls to and
      highlights the passage, and shows the database entry id and the raw
      file the entry was built from (`data/raw/lex/<episode>.html`).
+
+## D21. Detector training data from RAGTruth (2026-12-04)
+`scripts/prepare_ragtruth.py` turns RAGTruth into training records;
+`detector/align.py` builds the model input and token labels and is shared
+by training and `detector.py`, so both use the same rules.
+
+- Only the QA and Summary tasks are used. Data2txt sources are JSON records
+  of restaurant data, far from spoken podcast evidence. Cost: fewer
+  hallucinated examples.
+- Only responses with `quality == "good"` are used. RAGTruth marks 144
+  incorrect refusals ("Unable to answer based on given passages.", all
+  labelled supported) and 29 truncated answers (the last sentence is cut
+  off). Neither looks like a sentence the app produces. This removes 570
+  sentences.
+- Responses are split into sentences, because the app sends one sentence at
+  a time. Each sentence keeps the full source as its evidence, and the
+  response-level spans are clipped to the sentence. Median sentence length
+  is 18 words, inside the app's range of about 15-40.
+- All four hallucination types become label 1 (LABELING.md, section 2).
+  A word is 1 if any annotated span overlaps it, so labels cover whole
+  words. All subword tokens of a word get the word's label; evidence and
+  special tokens get -100. ModernBERT offsets include the space before a
+  word, so token labels are taken from the non-space characters only.
+- Validation is 10% of the RAGTruth train split, split by `source_id` so
+  that answers about the same article are not in both train and val. The
+  RAGTruth test split is our test set.
+- Pairs longer than 1024 tokens are skipped instead of cut. Cutting the
+  evidence could remove the passage that supports the sentence and turn a
+  supported sentence into a false positive. 1024 also covers the typical
+  app input (about 750 tokens) and keeps training fast. Cost: about 14% of
+  all sentences, all of them from Summary (30% of Summary sentences are
+  dropped, no QA sentence is). The remaining 44,709 training sentences are
+  enough for 2-3 epochs.
+
+| Split | Sentences | With spans | Fit in 1024 tokens |
+|---|---|---|---|
+| train | 51,788 | 4,849 (9.4%) | 44,709 |
+| val | 5,865 | 491 (8.4%) | 5,175 |
+| test | 9,835 | 621 (6.3%) | 8,346 |
