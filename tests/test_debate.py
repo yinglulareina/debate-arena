@@ -100,7 +100,7 @@ def test_topic_suggestions(index, sample):
                     "1. \"Regulation\" | Regulation and rules | no question here\n"
                     "Regulation | Safety | Used twice?\n"
                     "just some text\n"
-                    "open research | OPEN MODELS | Should research be open?")
+                    "open research | OPEN MODELS | question: Should research be open?")
     kept = suggest_topics(index, "alex", "blake", names, llm=SloppyLLM())
     assert [(t["a"], t["b"], t["topic"]) for t in kept] == [
         ("Open research", "Open models", "Should research be open?"),

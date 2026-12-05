@@ -187,3 +187,20 @@ the default of the slider in the UI).
 Word-level precision (0.534) is the weak point: the detector marks whole
 clauses, while the annotators mark only the unsupported words. The human
 agreement before adjudication (word F1 0.675) gives a rough ceiling.
+
+## 2026-12-05: latency with the real detector on the T4
+
+Live site, NLI detector (fp16) and llama3.1:8b on the same T4, demo pair,
+2 questions (4 speaker turns):
+
+| Run | Sentences | Flagged | Whole debate | First sentence | Detector per sentence |
+|---|---|---|---|---|---|
+| 1 | 17 | 8 | 27.0 s | 1.8 s | 173 ms |
+| 2 | 15 | 8 | 30.8 s | 1.2 s | 240 ms |
+
+The detector is slower here than in the offline evaluation (71 ms) because
+it shares the GPU with the LLM. The whole debate is at the 30 s target.
+
+Problem found: with temperature 0 the LLM copied the field label of the
+answer format, so suggested topics read "question: Should AI be
+open-sourced?". The parser now removes such labels.

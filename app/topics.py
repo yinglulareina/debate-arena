@@ -19,6 +19,8 @@ embeddings. This is reliable only for near-identical titles, so it uses a
 high threshold.
 """
 
+import re
+
 import numpy as np
 
 from app import prompts
@@ -81,9 +83,17 @@ def fallback_topic(match):
     return min((match["a"], match["b"]), key=len)
 
 
+# Labels copied from the answer format in the prompt, e.g. "question: ...".
+FIELD_LABEL = re.compile(r"^(?:question|topic|[ab] title|title)\s*:\s*", re.IGNORECASE)
+
+
 def clean(text):
-    """Remove list markers and quotes that a model may put around a title."""
-    return text.strip().lstrip("-*0123456789.) ").strip().strip('"\u201c\u201d').strip()
+    """
+    Remove list markers, quotes and copied field labels ("question:") that a
+    model may put around a title or a question.
+    """
+    text = text.strip().lstrip("-*0123456789.) ").strip().strip('"\u201c\u201d').strip()
+    return FIELD_LABEL.sub("", text).strip().strip('"\u201c\u201d').strip()
 
 
 def match_with_llm(index, a, b, names, llm, limit=6, max_titles=40):
