@@ -29,10 +29,14 @@ MIN_SEGMENTS = 2   # a chapter with one segment is too thin for a turn
 
 
 def usable_titles(counts):
-    """Chapter titles with enough segments, most segments first."""
+    """
+    Chapter titles with enough segments, most segments first. Titles with
+    the same number of segments are sorted alphabetically, so the order does
+    not depend on the order in which the database returns the segments.
+    """
     titles = [title for title, n in counts.items()
               if n >= MIN_SEGMENTS and title.lower() not in SKIP]
-    return sorted(titles, key=lambda title: -counts[title])
+    return sorted(titles, key=lambda title: (-counts[title], title))
 
 
 def match_chapters(index, a, b, limit=6, min_similarity=0.5):
@@ -48,14 +52,19 @@ def match_chapters(index, a, b, limit=6, min_similarity=0.5):
     if not titles_a or not titles_b:
         return []
     # The embedder returns normalized vectors, so a dot product is a cosine.
+    # Scores are rounded so that tiny floating-point differences between
+    # machines (CPU, GPU, BLAS library) do not change the result.
     vectors_a = np.asarray(index.embedder.embed(titles_a), dtype=float)
     vectors_b = np.asarray(index.embedder.embed(titles_b), dtype=float)
-    scores = vectors_a @ vectors_b.T
+    scores = np.round(vectors_a @ vectors_b.T, 4)
 
-    # All (i, j) pairs sorted by score, best first.
-    flat = np.argsort(-scores, axis=None)
+    # All (i, j) pairs, best score first. Equal scores are ordered by the
+    # position of the titles, so ties are broken the same way everywhere
+    # (np.argsort alone does not guarantee an order for equal values).
+    pairs = sorted(((i, j) for i in range(len(titles_a)) for j in range(len(titles_b))),
+                   key=lambda pair: (-scores[pair], pair[0], pair[1]))
     matches, used_a, used_b = [], set(), set()
-    for i, j in zip(*np.unravel_index(flat, scores.shape)):
+    for i, j in pairs:
         if scores[i, j] < min_similarity or len(matches) == limit:
             break
         if i in used_a or j in used_b:
@@ -91,7 +100,9 @@ def match_with_llm(index, a, b, names, llm, limit=6, max_titles=40):
     if not titles_a or not titles_b:
         return []
     system, user = prompts.topics_prompt(names[a], titles_a, names[b], titles_b, limit)
-    text = llm.complete(system, user, task="topics", temperature=0.2, max_tokens=320)
+    # Temperature 0 (greedy decoding), so the same pair gives the same
+    # suggestions every time on the same model.
+    text = llm.complete(system, user, task="topics", temperature=0.0, max_tokens=320)
 
     known_a = {title.lower(): title for title in titles_a}
     known_b = {title.lower(): title for title in titles_b}
@@ -157,4 +168,4 @@ def suggest_topics(index, a, b, names, llm=None, limit=6, min_similarity=0.6,
         match["support"] = round(min(support(index, a, match["topic"]),
                                      support(index, b, match["topic"])), 3)
     matches = [m for m in matches if m["support"] >= min_support]
-    return sorted(matches, key=lambda m: -m["support"])
+    return sorted(matches, key=lambda m: (-m["support"], m["a"], m["b"]))

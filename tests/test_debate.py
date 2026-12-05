@@ -85,6 +85,14 @@ def test_topic_suggestions(index, sample):
         ("Jobs and education", "Jobs and automation"), ("Open research", "Open models")}
     assert all(t["topic"].endswith("?") for t in phrased)
 
+    # The result does not depend on the order in which segments were added.
+    # In the sample data "Open models" is equally similar to "Open research"
+    # and "World models"; the tie must always be broken the same way.
+    shuffled = SegmentIndex(None, HashEmbedder())
+    shuffled.add([Segment.from_dict(s) for s in reversed(sample["segments"])])
+    assert match_chapters(shuffled, "alex", "blake", min_similarity=0.3) == matches
+    assert suggest_topics(shuffled, "alex", "blake", names, min_similarity=0.3) == plain
+
     class SloppyLLM(FakeLLM):
         """Returns an invented title, a repeated title, a bad line and one good line."""
         def complete(self, system, user, **options):
