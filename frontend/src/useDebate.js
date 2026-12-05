@@ -29,6 +29,7 @@ function reducer(state, event) {
             speaker: event.speaker,
             name: event.name,
             evidence: event.evidence,
+            t: event.t, // seconds since the debate started
             sentences: [],
             done: false,
           },
