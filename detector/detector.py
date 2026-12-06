@@ -41,7 +41,8 @@ from transformers import AutoModelForTokenClassification, AutoTokenizer
 from detector.align import encode
 
 ROOT = Path(__file__).resolve().parent.parent
-DEFAULT_MODEL = str(ROOT / "weights" / "detector-run1")
+# Run 2 is the main model (D29); run 1 stays in weights/detector-run1.
+DEFAULT_MODEL = str(ROOT / "weights" / "detector-run2")
 FALLBACK_THRESHOLD = 0.5  # only used if the model has no tuned threshold
 MAX_LENGTH = 1024         # same limit as in training
 WORD_RE = re.compile(r"\S+")

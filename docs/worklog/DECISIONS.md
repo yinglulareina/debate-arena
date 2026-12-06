@@ -406,3 +406,11 @@ Known bias of the rule: run 2 was trained on data built in a similar way
 simulation that may not carry over to real debate text. The simulation
 also keeps only 3 of the own segments, so a few supported sentences lose
 their support there; this affects both runs equally.
+
+Outcome (recorded before the in-domain evaluation of run 2): on the
+simulated app input, run 2 joined gets sentence F1 0.538 (P 0.497,
+R 0.587; threshold 0.15) against run 1's 0.536, and word F1 0.551 against
+0.532. By the rule above run 2 becomes the main model. The margin in
+sentence F1 is only 0.002 (about one sentence), so on this simulation the
+two runs are practically tied; run 2 is ahead more clearly in word F1 and
+recall. Separate mode: run 2 0.472 against run 1 0.459.
