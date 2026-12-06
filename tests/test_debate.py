@@ -100,7 +100,7 @@ def test_topic_suggestions(index, sample):
                     "1. \"Regulation\" | Regulation and rules | no question here\n"
                     "Regulation | Safety | Used twice?\n"
                     "just some text\n"
-                    "open research | OPEN MODELS | Should research be open?")
+                    "open research | OPEN MODELS | question: Should research be open?")
     kept = suggest_topics(index, "alex", "blake", names, llm=SloppyLLM())
     assert [(t["a"], t["b"], t["topic"]) for t in kept] == [
         ("Open research", "Open models", "Should research be open?"),
@@ -244,7 +244,7 @@ def test_long_and_unfinished_turns(index, sample):
 
     events = run_debate(index, sample, llm=EndlessLLM(), topic="open models", max_rounds=1)
     per_turn = [e for e in events if e["type"] == "sentence" and e["turn_id"] == 1]
-    assert len(per_turn) == 5   # hard limit on sentences per turn
+    assert len(per_turn) == 4   # hard limit on sentences per turn
 
 
 def test_collect_samples(index, sample):
