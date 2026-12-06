@@ -273,8 +273,106 @@ separately, before merging; post-hoc, not used for the choice):
 | joined | 0.167 / 0.143 | - |
 | separate | 0.617 / 0.571 | 0.485 / 0.430 |
 
-Final in-domain numbers will use `eval/indomain_labeled.jsonl` after the
-disagreements are discussed.
+The final numbers on `eval/indomain_labeled.jsonl` are in the section
+"run 1 on the final test set" below.
 
 Speed (contract-test example, 5 segments): joined CPU 104 ms, MPS 35 ms;
 separate CPU 123 ms, MPS 36 ms.
+
+## 2026-12-05: detector run 1 on the final test set
+
+`scripts/eval_detector.py detector.detector --device mps`, final test set
+(170 sentences, 58 unsupported), threshold 0.2 (tuned on RAGTruth val, not
+changed). Numbers saved in `weights/detector-run1/indomain_*.json`.
+
+| Detector | Subset | Sentence P | Sentence R | Sentence F1 | Word P | Word R | Word F1 |
+|---|---|---|---|---|---|---|---|
+| **run 1, joined (main result, D28)** | All | 1.000 | 0.086 | **0.159** | 0.875 | 0.031 | **0.061** |
+| | Rewrite | 1.000 | 0.071 | 0.133 | 0.833 | 0.033 | 0.063 |
+| | Strict | 1.000 | 0.125 | 0.222 | 1.000 | 0.028 | 0.055 |
+| run 1, separate (post-hoc) | All | 0.923 | 0.414 | 0.571 | 0.681 | 0.304 | 0.421 |
+| | Rewrite | 0.889 | 0.381 | 0.533 | 0.601 | 0.295 | 0.395 |
+| | Strict | 1.000 | 0.500 | 0.667 | 0.920 | 0.325 | 0.481 |
+| NLI baseline (above, threshold 0.5) | All | 0.797 | 0.810 | 0.803 | 0.534 | 0.774 | 0.632 |
+
+Time per sentence on MPS: joined mean 28 ms, separate mean 35 ms.
+
+Threshold sweep on this set (sentence F1 / word F1), for analysis only; the
+threshold stays 0.2:
+
+| Threshold | 0.1 | 0.2 | 0.3 | 0.5 | 0.7 | 0.9 |
+|---|---|---|---|---|---|---|
+| joined | 0.294 / 0.136 | 0.159 / 0.061 | 0.129 / 0.044 | 0.067 / 0.032 | 0.067 / 0.012 | 0.000 / 0.000 |
+| separate | 0.607 / 0.463 | 0.571 / 0.421 | 0.481 / 0.397 | 0.405 / 0.329 | 0.294 / 0.232 | 0.129 / 0.107 |
+
+Run 1 transfers poorly: what it flags is almost always right (precision
+0.92-1.00), but with joined evidence it finds only 5 of 58 unsupported
+sentences. Even the post-hoc separate mode stays far below the NLI
+baseline. A lower threshold would not fix it (0.294 at 0.1). The detector
+in the app is therefore the NLI baseline; run 2 (D29) tests whether
+app-like training data closes part of the gap.
+
+
+## 2026-12-05: detector run 2 (augmented training data, D29)
+
+Same model and settings as run 1, trained on `data/ragtruth_aug`
+(`notebooks/train_detector_run2.ipynb`, Colab T4, 87 min). Best epoch
+chosen on the augmented val set.
+
+### Training
+| Epoch | Val loss | Val token F1 | Val sentence F1 |
+|---|---|---|---|
+| 1 | 0.148 | 0.453 | 0.444 |
+| 2 (kept) | 0.153 | 0.552 | 0.542 |
+
+Threshold tuned on the augmented val set: **0.15** (sentence F1 0.570),
+stored in `config.json`.
+
+### RAGTruth test (original, unchanged; 8,346 sentences)
+| Model | Threshold | Token F1 | Sentence P | Sentence R | Sentence F1 |
+|---|---|---|---|---|---|
+| run 1 | 0.5 | 0.552 | 0.692 | 0.463 | 0.555 |
+| run 2 | 0.5 | 0.564 | 0.713 | 0.472 | 0.568 |
+| run 1 | 0.2 (own) | 0.580 | 0.582 | 0.543 | 0.562 |
+| run 2 | 0.15 (own) | 0.589 | 0.526 | 0.600 | 0.560 |
+
+The augmentation did not hurt the original format.
+
+### Selection on simulated app input (RAGTruth val, D28/D29 rule)
+| Model | Mode | Sentence P | Sentence R | Sentence F1 | Word F1 |
+|---|---|---|---|---|---|
+| run 1 | joined | 0.536 | 0.536 | 0.536 | 0.532 |
+| run 2 | joined | 0.497 | 0.587 | **0.538** | **0.551** |
+| run 1 | separate | 0.346 | 0.680 | 0.459 | 0.465 |
+| run 2 | separate | 0.371 | 0.648 | 0.472 | 0.512 |
+
+Run 2 passes the rule (0.538 > 0.536), by a very small margin; recorded in
+D29 before the in-domain run.
+
+### Final in-domain test set (170 sentences, 58 unsupported)
+Each model at its own threshold; numbers in `weights/detector-run*/indomain_*.json`.
+
+| Detector | Sentence P | Sentence R | Sentence F1 | Word P | Word R | Word F1 |
+|---|---|---|---|---|---|---|
+| run 1, joined | 1.000 | 0.086 | 0.159 | 0.875 | 0.031 | 0.061 |
+| **run 2, joined (main result)** | 1.000 | 0.155 | **0.269** | 0.975 | 0.117 | **0.209** |
+| run 1, separate (post-hoc) | 0.923 | 0.414 | 0.571 | 0.681 | 0.304 | 0.421 |
+| run 2, separate (post-hoc) | 0.941 | 0.276 | 0.427 | 0.776 | 0.187 | 0.302 |
+| NLI baseline (threshold 0.5) | 0.797 | 0.810 | 0.803 | 0.534 | 0.774 | 0.632 |
+
+Run 2 by subset (joined): rewrite sentence F1 0.250 / word F1 0.225,
+strict 0.316 / 0.172. Time per sentence on MPS: 29 ms joined, 34 ms
+separate.
+
+Threshold sweep, run 2 joined (sentence F1 / word F1), analysis only:
+0.1 0.389/0.275, 0.2 0.242/0.170, 0.3 0.159/0.144, 0.5 0.159/0.083,
+0.7 0.000/0.000.
+
+Reading: the app-like training data helps where it was aimed. In joined
+mode run 2 finds 9 of 58 unsupported sentences instead of 5, and word F1
+rises from 0.061 to 0.209, still with almost no false alarms. It does not
+close the gap: recall stays low and the NLI baseline is far ahead. Run 2 is
+worse than run 1 in separate mode, which fits its training (half of it saw
+several segments in one input). The remaining gap is probably the spoken,
+first-person style and same-speaker evidence that RAGTruth cannot imitate;
+in-domain training data would be the next step.

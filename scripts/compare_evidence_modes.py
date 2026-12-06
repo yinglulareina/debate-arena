@@ -31,7 +31,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from app.metrics import compare  # noqa: E402
-from detector.detector import Detector  # noqa: E402
+from detector.detector import DEFAULT_MODEL, Detector  # noqa: E402
 from augment_ragtruth import content_words, segments  # noqa: E402
 
 RELEVANT, DISTRACTORS = 3, 2
@@ -82,7 +82,7 @@ def main():
               f"R {s['recall']:.3f} F1 {s['f1']:.3f} | word P {w['precision']:.3f} "
               f"R {w['recall']:.3f} F1 {w['f1']:.3f}")
 
-    out = Path(args.model or "weights/detector-run1") / "evidence_modes_val.json"
+    out = Path(args.model or DEFAULT_MODEL) / "evidence_modes_val.json"
     out.write_text(json.dumps(results, indent=2))
     print(f"Saved to {out}")
 
