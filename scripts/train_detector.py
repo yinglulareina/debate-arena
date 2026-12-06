@@ -10,6 +10,8 @@ saved to --output/best.
 
 Usage (Colab, T4):
     python scripts/train_detector.py --output /content/drive/MyDrive/detector-run1
+Run 2 (augmented data, D29):
+    python scripts/train_detector.py --data data/ragtruth_aug --output .../detector-run2
 After a Colab disconnect, run the same command with --resume.
 Quick local check:
     python scripts/train_detector.py --output /tmp/run --limit 32 --max-steps 2
@@ -35,10 +37,10 @@ DATA_DIR = Path("data/ragtruth")
 LABELS = {0: "supported", 1: "unsupported"}
 
 
-def load_split(tokenizer, name, max_length, limit=None):
+def load_split(tokenizer, data_dir, name, max_length, limit=None):
     """Encode one split. Pairs longer than max_length are skipped."""
     rows = []
-    with open(DATA_DIR / f"{name}.jsonl", encoding="utf-8") as f:
+    with open(Path(data_dir) / f"{name}.jsonl", encoding="utf-8") as f:
         for line in f:
             r = json.loads(line)
             enc = encode(tokenizer, r["sentence"], r["evidence"], r["spans"], max_length)
@@ -85,6 +87,8 @@ def compute_metrics(eval_pred):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--output", required=True, help="run folder (use Google Drive on Colab)")
+    parser.add_argument("--data", default=str(DATA_DIR),
+                        help="folder with train/val.jsonl (data/ragtruth_aug for run 2)")
     parser.add_argument("--epochs", type=float, default=2)
     parser.add_argument("--lr", type=float, default=5e-5)
     parser.add_argument("--batch-size", type=int, default=8)
@@ -97,8 +101,8 @@ def main():
     args = parser.parse_args()
 
     tokenizer = AutoTokenizer.from_pretrained(BASE_MODEL)
-    train = load_split(tokenizer, "train", args.max_length, args.limit)
-    val = load_split(tokenizer, "val", args.max_length, args.limit)
+    train = load_split(tokenizer, args.data, "train", args.max_length, args.limit)
+    val = load_split(tokenizer, args.data, "val", args.max_length, args.limit)
 
     model = AutoModelForTokenClassification.from_pretrained(
         BASE_MODEL, num_labels=2, id2label=LABELS,
