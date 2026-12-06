@@ -42,7 +42,11 @@ from detector.align import encode
 
 ROOT = Path(__file__).resolve().parent.parent
 # Run 2 is the main model (D29); run 1 stays in weights/detector-run1.
-DEFAULT_MODEL = str(ROOT / "weights" / "detector-run2")
+# weights/ is not in git: without the local folder, the same model is
+# downloaded from the Hugging Face Hub (public) on first use.
+LOCAL_MODEL = ROOT / "weights" / "detector-run2"
+HUB_MODEL = "Yongxuan-Gloria/debate-arena-detector"
+DEFAULT_MODEL = str(LOCAL_MODEL) if LOCAL_MODEL.is_dir() else HUB_MODEL
 FALLBACK_THRESHOLD = 0.5  # only used if the model has no tuned threshold
 MAX_LENGTH = 1024         # same limit as in training
 WORD_RE = re.compile(r"\S+")
