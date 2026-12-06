@@ -406,3 +406,20 @@ Known bias of the rule: run 2 was trained on data built in a similar way
 simulation that may not carry over to real debate text. The simulation
 also keeps only 3 of the own segments, so a few supported sentences lose
 their support there; this affects both runs equally.
+
+## D30. Both detectors in the live app, chosen per debate (2026-12-05)
+The trained ModernBERT detector (D26-D29) and the pretrained NLI baseline
+can both be loaded (`DETECTOR_MODULE` and `DETECTOR_ALT_MODULE`). The page
+shows a switch above the threshold slider; the chosen detector checks the
+next debate. Reason: the proposal promised a trained detector, and the
+honest result so far is that the pretrained baseline transfers better to
+spoken debate text. Showing both live lets the audience see the difference
+instead of only reading it in a table.
+
+Each detector keeps its own recommended threshold (NLI 0.5, ours tuned on
+RAGTruth validation to 0.2), because the two models' scores are on
+different scales. Switching moves the slider to that value. Spans are sent
+down to the lower of the server limit (0.3) and the detector's threshold.
+Memory on the T4: llama3.1:8b (about 5 GB), roberta-large-mnli in fp16
+(about 0.7 GB) and ModernBERT-base (about 0.6 GB) fit in 15 GB.
+

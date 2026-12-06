@@ -415,6 +415,8 @@ export default function App() {
   const [mode, setMode] = useState("strict");
   const [rounds, setRounds] = useState(3); // 3 questions = 6 speaker turns
   const [minScore, setMinScore] = useState(0.5);
+  // Key of the detector that checks the next debate (see /api/config).
+  const [detectorKey, setDetectorKey] = useState("");
   // The sentence and source the reader picked: { item, turnId, sentenceId }.
   // null means the stage follows the debate live.
   const [focus, setFocus] = useState(null);
@@ -451,7 +453,14 @@ export default function App() {
           setB(keys[1]);
         }
         if (data.topics.length > 0) setTopic(data.topics[0]);
-        setMinScore(Math.max(0.5, data.detector_threshold));
+        const first = (data.detectors || [])[0];
+        if (first) {
+          // The slider starts at the detector's own recommended threshold.
+          setDetectorKey(first.key);
+          setMinScore(first.threshold);
+        } else {
+          setMinScore(Math.max(0.5, data.detector_threshold));
+        }
       })
       .catch((error) => setLoadError(`Could not reach the server. ${error.message}`));
   }, []);
@@ -516,6 +525,8 @@ export default function App() {
   }
 
   const running = state.status === "running";
+  const detectors = (config && config.detectors) || [];
+  const activeDetector = detectors.find((d) => d.key === detectorKey);
   const canStart = config && a && b && a !== b && topic.trim().length >= 3;
   const speakerInfo = (key) =>
     (config && config.speakers.find((s) => s.key === key)) || { key, name: key || "", entries: 0, portrait: "" };
@@ -615,7 +626,16 @@ export default function App() {
       setTimeout(() => setLinks((now) => ({ ...now, [side]: "connected" })), CONNECT_AFTER[side])
     );
     setAiredTopic(request.topic);
-    start(request);
+    start({ ...request, detector: detectorKey });
+  }
+
+  // Switch the detector for the next debate and move the slider to its
+  // recommended threshold, because the two detectors use different scales.
+  function chooseDetector(key) {
+    const chosen = detectors.find((d) => d.key === key);
+    if (!chosen) return;
+    setDetectorKey(key);
+    setMinScore(chosen.threshold);
   }
 
   function begin(event) {
@@ -767,7 +787,7 @@ export default function App() {
                   <p>
                     Two people who never answered each other, debating in their own words.
                     Every sentence is built from what they said on the podcast, linked to the
-                    exact moment in the video, and checked by a detector we trained.
+                    exact moment in the video, and checked by a hallucination detector.
                   </p>
                   {config && config.demo && (
                     <button type="button" className="primary demo" onClick={runDemo}>
@@ -806,12 +826,29 @@ export default function App() {
             {/* The slider sits next to the count it changes. It can be moved
                 during and after a debate. */}
             <div className="tally-control">
+              {detectors.length > 1 && (
+                <div className="detector-switch" role="group" aria-label="Detector for the next debate">
+                  {detectors.map((d) => (
+                    <button
+                      key={d.key}
+                      type="button"
+                      title={d.label}
+                      className={d.key === detectorKey ? "is-on" : ""}
+                      aria-pressed={d.key === detectorKey}
+                      disabled={running}
+                      onClick={() => chooseDetector(d.key)}
+                    >
+                      {d.label.split(":")[0]}
+                    </button>
+                  ))}
+                </div>
+              )}
               <dt><label htmlFor="min-score">Flag when at least {Math.round(minScore * 100)}% sure</label></dt>
               <dd>
                 <input
                   id="min-score"
                   type="range"
-                  min={config ? config.detector_threshold : 0.3}
+                  min={activeDetector ? activeDetector.lowest : config ? config.detector_threshold : 0.3}
                   max={0.95}
                   step={0.05}
                   value={minScore}

@@ -37,6 +37,9 @@ services:
       DETECTOR_MODULE: ${DETECTOR_MODULE:-detector.detector_stub}
       DETECTOR_MODEL: ${DETECTOR_MODEL:-}
       DETECTOR_DEVICE: ${DETECTOR_DEVICE:-cpu}
+      # Optional second detector; the page then shows a switch between the two.
+      DETECTOR_ALT_MODULE: ${DETECTOR_ALT_MODULE:-}
+      DETECTOR_ALT_MODEL: ${DETECTOR_ALT_MODEL:-}
       DEBATE_FAKE: ${DEBATE_FAKE:-0}
     volumes:
       - ./data:/srv/data

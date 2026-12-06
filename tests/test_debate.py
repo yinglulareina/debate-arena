@@ -291,6 +291,36 @@ def test_stop_flag_ends_debate(index, sample):
         "debate_end", "stopped", 1)
 
 
+def test_detector_per_request(index, sample):
+    """A request can name another loaded detector; unknown names use the default."""
+    class FlagAll:
+        threshold = 0.2
+        seen = []
+
+        def detect(self, sentence, evidence, threshold=None):
+            self.seen.append(threshold)
+            return {"supported": False, "sentence_score": 0.9,
+                    "spans": [{"start": 0, "end": len(sentence.rstrip(".")), "score": 0.9}]}
+
+    names = {k: v["name"] for k, v in sample["speakers"].items()}
+    alt = FlagAll()
+    engine = DebateEngine(index, FakeLLM(), Detector(delay=0), names, min_similarity=0.05,
+                          detector_threshold=0.3, detectors={"alt": alt})
+    events = []
+    engine.run(DebateRequest("alex", "blake", "open models", max_rounds=1, detector="alt"),
+               events.append)
+    verdicts = [e for e in events if e["type"] == "verdict"]
+    assert verdicts and all(not v["supported"] for v in verdicts)
+    assert events[0]["detector"] == "alt"
+    # Spans are sent down to the detector's own threshold when it is lower.
+    assert set(alt.seen) == {0.2}
+
+    events = []
+    engine.run(DebateRequest("alex", "blake", "open models", max_rounds=1, detector="other"),
+               events.append)
+    assert events[0]["detector"] == "" and len(alt.seen) == len(verdicts)
+
+
 def test_http_stream(monkeypatch):
     monkeypatch.setenv("DEBATE_FAKE", "1")
     from app.server import create_app
@@ -307,6 +337,10 @@ def test_http_stream(monkeypatch):
 
         bad = client.get("/api/debate", params={"a": "alex", "b": "alex", "topic": "open models"})
         assert bad.status_code == 400
+        assert [d["key"] for d in config["detectors"]] == ["detector_stub"]
+        unknown = client.get("/api/debate", params={
+            "a": "alex", "b": "blake", "topic": "open models", "detector": "nope"})
+        assert unknown.status_code == 400
 
         response = client.get("/api/debate", params={
             "a": "alex", "b": "blake", "topic": "Should powerful models be open?",

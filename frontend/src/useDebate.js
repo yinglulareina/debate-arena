@@ -110,10 +110,12 @@ export function useDebate() {
     dispatch({ type: "stopped" });
   }, []);
 
-  const start = useCallback(({ a, b, topic, mode, rounds }) => {
+  const start = useCallback(({ a, b, topic, mode, rounds, detector }) => {
     if (sourceRef.current) sourceRef.current.close();
     dispatch({ type: "reset" });
     const query = new URLSearchParams({ a, b, topic, mode, rounds: String(rounds) });
+    // Which detector checks the sentences; empty means the server default.
+    if (detector) query.set("detector", detector);
     const source = new EventSource(`/api/debate?${query}`);
     sourceRef.current = source;
 

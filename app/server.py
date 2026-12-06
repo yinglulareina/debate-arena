@@ -14,7 +14,9 @@ Endpoints:
   GET /             the built React frontend (frontend/dist)
 
 The models (embedder, LLM client, detector) are created once at start-up
-and shared by all requests.
+and shared by all requests. A second detector can be loaded with
+DETECTOR_ALT_MODULE; the UI then lets the user choose one per debate, so the
+trained detector and the baseline can be compared live.
 """
 
 import asyncio
@@ -39,12 +41,39 @@ from app.topics import suggest_topics
 MAX_ROUNDS = 12
 MAX_TOPIC_CHARS = 200
 
+# Names shown in the UI for the detector modules.
+DETECTOR_LABELS = {
+    "detector": "Ours: ModernBERT fine-tuned on RAGTruth",
+    "detector_nli": "Baseline: pretrained NLI (RoBERTa-large-MNLI)",
+    "detector_stub": "Stub: random scores, for testing",
+}
+
+
+def load_detectors(settings):
+    """
+    Load the main detector and, if configured, the second one.
+    Returns a dict from key (the module name without "detector.") to
+    {"label", "module", "detector"}, the main detector first.
+    """
+    wanted = [(settings.detector_module, settings.detector_model)]
+    if settings.detector_alt_module and settings.detector_alt_module != settings.detector_module:
+        wanted.append((settings.detector_alt_module, settings.detector_alt_model))
+    detectors = {}
+    for module, model in wanted:
+        detector_class = importlib.import_module(module).Detector
+        key = module.rsplit(".", 1)[-1]
+        detectors[key] = {
+            "label": DETECTOR_LABELS.get(key, key),
+            "module": module,
+            "detector": detector_class(model_path=model or None, device=settings.detector_device),
+        }
+    return detectors
+
 
 def build_components(settings):
-    """Create the index, LLM, detector and speaker list."""
-    detector_class = importlib.import_module(settings.detector_module).Detector
-    detector = detector_class(model_path=settings.detector_model or None,
-                              device=settings.detector_device)
+    """Create the index, LLM, detectors and speaker list."""
+    detectors = load_detectors(settings)
+    detector = next(iter(detectors.values()))["detector"]
 
     if settings.fake:
         # Sample mode: invented speakers, no model downloads, no Ollama.
@@ -56,6 +85,7 @@ def build_components(settings):
             "index": index,
             "llm": FakeLLM(delay=0.04),
             "detector": detector,
+            "detectors": detectors,
             "names": {k: v["name"] for k, v in sample["speakers"].items()},
             "portraits": {},
             "topics": sample["preset_topics"],
@@ -77,6 +107,7 @@ def build_components(settings):
         "index": index,
         "llm": OllamaLLM(settings.ollama_host, settings.llm_model),
         "detector": detector,
+        "detectors": detectors,
         "names": {key: info["name"] for key, info in speakers.items()},
         # YouTube video id whose thumbnail shows the speaker, or "".
         "portraits": {key: info.get("portrait", "") for key, info in speakers.items()},
@@ -98,7 +129,7 @@ def log_latency(settings, parts, request, end):
     """
     record = {
         "llm_model": parts["llm_model"],
-        "detector": settings.detector_module,
+        "detector": request.detector or settings.detector_module.rsplit(".", 1)[-1],
         "detector_device": settings.detector_device,
         "speakers": [request.speaker_a, request.speaker_b],
         "topic": request.topic,
@@ -126,7 +157,8 @@ def create_app(settings=None, components=None):
         app.state.engine = DebateEngine(
             parts["index"], parts["llm"], parts["detector"], parts["names"],
             top_k=settings.top_k, min_similarity=parts["min_similarity"],
-            detector_threshold=settings.detector_threshold)
+            detector_threshold=settings.detector_threshold,
+            detectors={key: d["detector"] for key, d in parts.get("detectors", {}).items()})
         # Only one debate is generated at a time because there is one LLM.
         app.state.lock = threading.Lock()
         try:
@@ -179,6 +211,15 @@ def create_app(settings=None, components=None):
             "llm_model": parts["llm_model"],
             "detector": settings.detector_module.rsplit(".", 1)[-1],
             "detector_threshold": settings.detector_threshold,
+            # One entry per loaded detector, the default first. "threshold"
+            # is the detector's own recommended value (the slider starts
+            # there); "lowest" is the lowest score it sends.
+            "detectors": [
+                {"key": key, "label": d["label"],
+                 "threshold": getattr(d["detector"], "threshold", 0.5),
+                 "lowest": min(settings.detector_threshold,
+                               getattr(d["detector"], "threshold", 0.5))}
+                for key, d in parts.get("detectors", {}).items()],
             "sample_mode": settings.fake,
         }
 
@@ -221,7 +262,8 @@ def create_app(settings=None, components=None):
                      a: str, b: str,
                      topic: str = Query(min_length=3, max_length=MAX_TOPIC_CHARS),
                      mode: str = "strict",
-                     rounds: int = Query(default=3, ge=1, le=MAX_ROUNDS)):
+                     rounds: int = Query(default=3, ge=1, le=MAX_ROUNDS),
+                     detector: str = ""):
         parts = request.app.state.parts
         counts = request.app.state.counts
         if a == b or not counts.get(a) or not counts.get(b):
@@ -229,7 +271,9 @@ def create_app(settings=None, components=None):
         if mode not in ("strict", "rewrite"):
             raise HTTPException(400, "mode must be 'strict' or 'rewrite'.")
 
-        debate_request = DebateRequest(a, b, topic.strip(), mode, rounds)
+        if detector and detector not in parts.get("detectors", {}):
+            raise HTTPException(400, "Unknown detector.")
+        debate_request = DebateRequest(a, b, topic.strip(), mode, rounds, detector)
         engine = request.app.state.engine
         lock = request.app.state.lock
         loop = asyncio.get_running_loop()

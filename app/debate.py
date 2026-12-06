@@ -48,6 +48,7 @@ class DebateRequest:
     topic: str
     mode: str = "strict"      # "strict" or "rewrite"
     max_rounds: int = 4       # number of moderator questions
+    detector: str = ""        # key of the detector to use; "" means the default
 
 
 def order_evidence(evidence, numbers):
@@ -61,11 +62,13 @@ def order_evidence(evidence, numbers):
 
 class DebateEngine:
     def __init__(self, index, llm, detector, speaker_names, top_k=5,
-                 min_similarity=0.3, detector_threshold=None, use_bridge=True):
+                 min_similarity=0.3, detector_threshold=None, use_bridge=True,
+                 detectors=None):
         """
         index: SegmentIndex
         llm: object with stream(system, user, ...) and complete(...)
         detector: object with detect(sentence, evidence, threshold)
+        detectors: optional dict from key to detector, chosen per request
         speaker_names: dict from speaker key to display name
         """
         self.index = index
@@ -76,6 +79,7 @@ class DebateEngine:
         self.min_similarity = min_similarity
         self.detector_threshold = detector_threshold
         self.use_bridge = use_bridge
+        self.detectors = detectors or {}
 
     # ------------------------------------------------------------------
     # main loop
@@ -103,8 +107,10 @@ class DebateEngine:
             "turn_count": 0,
             # One worker: the detector model handles one sentence at a time.
             "pool": ThreadPoolExecutor(max_workers=1),
+            "detector": self.detectors.get(request.detector, self.detector),
         }
         emit({"type": "debate_start", "topic": request.topic, "mode": request.mode,
+              "detector": request.detector if request.detector in self.detectors else "",
               "speakers": [{"key": a, "name": self.names[a]},
                            {"key": b, "name": self.names[b]}]})
 
@@ -288,9 +294,15 @@ class DebateEngine:
         def work():
             event = {"type": "verdict", "turn_id": turn_id, "sentence_id": sentence_id}
             begin = time.perf_counter()
+            detector = state["detector"]
+            # Send every span down to the lower of the server's limit and the
+            # detector's own threshold, so the slider can go down to it.
+            threshold = self.detector_threshold
+            own = getattr(detector, "threshold", None)
+            if threshold is not None and own is not None:
+                threshold = min(threshold, own)
             try:
-                event.update(self.detector.detect(text, texts,
-                                                  threshold=self.detector_threshold))
+                event.update(detector.detect(text, texts, threshold=threshold))
             except Exception as error:
                 event["error"] = str(error)
             event["ms"] = round((time.perf_counter() - begin) * 1000, 1)

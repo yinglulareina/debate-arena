@@ -26,6 +26,8 @@ class Settings:
     detector_model: str       # path or hub id of the detector weights
     detector_device: str      # "cuda", "mps" or "cpu"
     detector_threshold: float  # lowest score that is sent to the UI
+    detector_alt_module: str  # optional second detector the UI can switch to
+    detector_alt_model: str   # its weights
     top_k: int                # segments retrieved per turn
     min_similarity: float     # below this the speaker abstains
     min_speaker_entries: int  # speakers with fewer segments are not offered
@@ -47,6 +49,8 @@ def load_settings():
         detector_model=env("DETECTOR_MODEL", ""),
         detector_device=env("DETECTOR_DEVICE", "cpu"),
         detector_threshold=float(env("DETECTOR_THRESHOLD", "0.3")),
+        detector_alt_module=env("DETECTOR_ALT_MODULE", ""),
+        detector_alt_model=env("DETECTOR_ALT_MODEL", ""),
         top_k=int(env("TOP_K", "5")),
         min_similarity=float(env("MIN_SIMILARITY", "0.30")),
         min_speaker_entries=int(env("MIN_SPEAKER_ENTRIES", "40")),
