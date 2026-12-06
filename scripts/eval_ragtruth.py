@@ -93,6 +93,8 @@ def main():
     parser.add_argument("--max-length", type=int, default=1024)
     parser.add_argument("--batch-size", type=int, default=16)
     parser.add_argument("--limit", type=int, default=None)
+    parser.add_argument("--data", default=str(DATA_DIR),
+                        help="folder with the splits (data/ragtruth_aug for run 2)")
     args = parser.parse_args()
 
     device = "cuda" if torch.cuda.is_available() else "cpu"
@@ -101,7 +103,7 @@ def main():
     if device == "cuda":
         model.half()
 
-    with open(DATA_DIR / f"{args.split}.jsonl", encoding="utf-8") as f:
+    with open(Path(args.data) / f"{args.split}.jsonl", encoding="utf-8") as f:
         rows = [json.loads(line) for line in f][:args.limit]
 
     preds = predict(model, tokenizer, rows, device, args.max_length, args.batch_size)
