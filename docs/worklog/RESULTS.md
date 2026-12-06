@@ -207,4 +207,13 @@ open-sourced?". The parser now removes such labels.
 
 Change after these runs: at most 4 sentences per speaker turn (was 5) and a
 token limit of 150 (was 170), the same limit the prompt already asks for.
-This saves a few seconds per debate; to be measured again.
+Measured again on the live site, same pair and topic:
+
+| Run | Sentences | Flagged | Whole debate | First sentence | Detector per sentence |
+|---|---|---|---|---|---|
+| 1 | 14 | 9 | 27.1 s | 0.9 s | 257 ms |
+| 2 | 13 | 3 | 27.8 s | 1.3 s | 157 ms |
+| 3 | 16 | 7 | 25.5 s | 1.0 s | 160 ms |
+
+All three runs are under the 30 s target, with the first sentence after
+about one second.
