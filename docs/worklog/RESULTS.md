@@ -217,3 +217,64 @@ Measured again on the live site, same pair and topic:
 
 All three runs are under the 30 s target, with the first sentence after
 about one second.
+
+## 2026-12-05: detector trained on RAGTruth (run 1)
+
+ModernBERT-base, token classification, 2 epochs on a Colab T4 (76 min),
+learning rate 5e-5, effective batch 16, max length 1024. Data and labels as
+in D26. Scripts: `scripts/train_detector.py`, `eval_ragtruth.py`,
+`tune_threshold.py`; notebook `notebooks/train_detector.ipynb`.
+
+### Training
+| Epoch | Val loss | Val token F1 | Val sentence F1 |
+|---|---|---|---|
+| 1 | 0.151 | 0.515 | 0.506 |
+| 2 (kept) | 0.158 | 0.549 | 0.552 |
+
+### Threshold
+Swept 0.05 to 0.95 on val. Both sentence F1 and token F1 are highest at
+**0.2**; it is stored as `detector_threshold` in the model's `config.json`.
+The model is cautious at 0.5 (precision well above recall), so a lower
+threshold trades some precision for recall.
+
+### RAGTruth test (8,346 sentences; 1,489 longer than 1024 tokens skipped)
+| Threshold | Token P | Token R | Token F1 | Sentence P | Sentence R | Sentence F1 |
+|---|---|---|---|---|---|---|
+| 0.5 | 0.723 | 0.447 | 0.552 | 0.692 | 0.463 | 0.555 |
+| 0.2 (tuned) | 0.633 | 0.535 | **0.580** | 0.582 | 0.543 | **0.562** |
+
+Not directly comparable with published RAGTruth numbers: we score single
+sentences, use only QA and Summary, and skip inputs over 1024 tokens.
+
+### First look at in-domain text
+On the contract-test example ("LeCun argues that LLMs lack a world model and
+will reach AGI by 2030.") the added claim "will reach AGI by 2030" gets
+0.97-0.99, but the supported part and the reporting phrase "LeCun argues
+that" also get 0.5-0.85. RAGTruth has no speaker-attributed or first-person
+sentences, so this shift is expected; step 7 measures it on the labelled
+in-domain set.
+
+## 2026-12-05: evidence modes (joined vs separate), see D28
+
+Simulated app input on RAGTruth val (5,865 sentences, 491 with spans),
+threshold 0.2, `scripts/compare_evidence_modes.py`; numbers saved in
+`weights/detector-run1/evidence_modes_val.json`.
+
+| Mode | Sentence P | Sentence R | Sentence F1 | Word P | Word R | Word F1 |
+|---|---|---|---|---|---|---|
+| joined (default) | 0.536 | 0.536 | **0.536** | 0.582 | 0.489 | **0.532** |
+| separate | 0.346 | 0.680 | 0.459 | 0.374 | 0.613 | 0.465 |
+
+Preliminary in-domain numbers (170 sentences, each annotator's labels
+separately, before merging; post-hoc, not used for the choice):
+
+| Mode | Sentence F1 (Ying / Yongxuan) | Word F1 (Ying / Yongxuan) |
+|---|---|---|
+| joined | 0.167 / 0.143 | - |
+| separate | 0.617 / 0.571 | 0.485 / 0.430 |
+
+Final in-domain numbers will use `eval/indomain_labeled.jsonl` after the
+disagreements are discussed.
+
+Speed (contract-test example, 5 segments): joined CPU 104 ms, MPS 35 ms;
+separate CPU 123 ms, MPS 36 ms.

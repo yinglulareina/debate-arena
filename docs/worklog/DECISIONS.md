@@ -280,3 +280,129 @@ to change.
   so no text appears before the "on air" sign.
 - Light on the speaker who has the floor is plain white. Colour keeps its
   meaning: green = verified, red = unsupported, blue = selected or link.
+
+## D26. Detector training data from RAGTruth (2026-12-04)
+`scripts/prepare_ragtruth.py` turns RAGTruth into training records;
+`detector/align.py` builds the model input and token labels and is shared
+by training and `detector.py`, so both use the same rules.
+
+- Only the QA and Summary tasks are used. Data2txt sources are JSON records
+  of restaurant data, far from spoken podcast evidence. Cost: fewer
+  hallucinated examples.
+- Only responses with `quality == "good"` are used. RAGTruth marks 144
+  incorrect refusals ("Unable to answer based on given passages.", all
+  labelled supported) and 29 truncated answers (the last sentence is cut
+  off). Neither looks like a sentence the app produces. This removes 570
+  sentences.
+- Responses are split into sentences, because the app sends one sentence at
+  a time. Each sentence keeps the full source as its evidence, and the
+  response-level spans are clipped to the sentence. Median sentence length
+  is 18 words, inside the app's range of about 15-40.
+- All four hallucination types become label 1 (LABELING.md, section 2).
+  A word is 1 if any annotated span overlaps it, so labels cover whole
+  words. All subword tokens of a word get the word's label; evidence and
+  special tokens get -100. ModernBERT offsets include the space before a
+  word, so token labels are taken from the non-space characters only.
+- Validation is 10% of the RAGTruth train split, split by `source_id` so
+  that answers about the same article are not in both train and val. The
+  RAGTruth test split is our test set.
+- Pairs longer than 1024 tokens are skipped instead of cut. Cutting the
+  evidence could remove the passage that supports the sentence and turn a
+  supported sentence into a false positive. 1024 also covers the typical
+  app input (about 750 tokens) and keeps training fast. Cost: about 14% of
+  all sentences, all of them from Summary (30% of Summary sentences are
+  dropped, no QA sentence is). The remaining 44,709 training sentences are
+  enough for 2-3 epochs.
+
+| Split | Sentences | With spans | Fit in 1024 tokens |
+|---|---|---|---|
+| train | 51,788 | 4,849 (9.4%) | 44,709 |
+| val | 5,865 | 491 (8.4%) | 5,175 |
+| test | 9,835 | 621 (6.3%) | 8,346 |
+
+## D27. Second annotator used a different labeling tool (2026-12-05)
+Yongxuan labelled with `scripts/label_tool.py` instead of `scripts/label.py`.
+Both write the same file format and both snap spans to whole words, so
+`label_agreement.py` reads either file. The difference: `label_tool.py`
+also highlights, in the evidence, words that appear in the sentence and
+passages with a similar meaning (all-MiniLM-L6-v2). These are search aids,
+not labels, but they may make an annotator find support faster and mark
+fewer words. To report with the agreement numbers.
+
+## D28. Detector joins all evidence segments into one input (2026-12-05)
+`detector/detector.py` puts the 5 evidence segments into one input,
+separated by blank lines (`evidence_mode="joined"`, the default). The
+alternative, `evidence_mode="separate"`, pairs the sentence with each
+segment on its own and counts a word as supported if any segment supports
+it (word score = min over segments). Both pass the contract tests.
+
+How the question came up: a first run on the 170 labelled in-domain
+sentences, before the labels were merged, gave sentence F1 of only about
+0.15 with joined evidence (recall about 9%), and about 0.6 with separate
+evidence. Those 170 sentences are our test set, so this cannot be used to
+choose. Length is not the cause: app inputs are 393-907 tokens (median
+665), shorter than RAGTruth training inputs (median about 900), and none is
+cut. The difference is structure: RAGTruth evidence is one coherent
+article, app evidence is 5 independent spoken segments from the same
+speaker on the same topic, most of them unrelated to the sentence.
+
+Decision made on validation data only. `scripts/compare_evidence_modes.py`
+imitates app input on the RAGTruth val set: each passage is cut into
+segments of about 100 words, the 3 with the most word overlap with the
+sentence are kept, and 2 segments from other sources are added as
+distractors. Same segments and same threshold (0.2) for both modes.
+
+| Mode | Sentence P | Sentence R | Sentence F1 | Word F1 |
+|---|---|---|---|---|
+| joined | 0.536 | 0.536 | **0.536** | **0.532** |
+| separate | 0.346 | 0.680 | 0.459 | 0.465 |
+
+Joined is better on val, so it is the default. Separate finds more
+unsupported sentences but makes many more false alarms, probably because
+support for one sentence is often spread over neighbouring segments.
+
+Limits, to report: the simulation did not reproduce the in-domain problem
+(joined works on it), so it is not a close copy of app input; its
+distractors come from other news articles and are easier to tell apart than
+segments by the same speaker. We did not change the simulation after this
+result, because tuning it until it agrees with the test set would be using
+the test set to choose. Separate evidence is reported as a post-hoc
+analysis on the in-domain set, clearly marked as chosen after seeing it.
+
+## D29. Run 2: training data made to look like app input (2026-12-05)
+Run 1 learned from one coherent passage per sentence. App evidence is about
+five separate segments, mostly unrelated to the sentence, and debate
+sentences often begin with a stance or attribution phrase (D28; the
+contract-test example scored "LeCun argues that" at 0.5-0.85). Tuning
+learning rate or epochs would only improve RAGTruth numbers, so run 2
+changes the training data instead (`scripts/augment_ragtruth.py`, output
+`data/ragtruth_aug`, seed 42). Model, hyperparameters and length limit are
+the same as run 1.
+
+- Segments, 50% of train and val rows: the passage is cut into pieces of
+  about 100 words at sentence ends and shuffled, and 1-2 pieces from other
+  sources of the same task are inserted at random places, chosen as the
+  most similar (content-word overlap) out of 30 random sources. No piece of
+  the own passage is dropped, so the labels stay correct.
+- Prefix, 30% of rows: one of 8 stance phrases ("I think", "In my view,")
+  or an attribution ("Chen argues that", "According to the speaker,") is
+  put in front of the sentence and labelled supported, as in the boundary
+  rule in docs/LABELING.md. Spans are shifted; checked that every span
+  still covers the same text.
+- The rest is unchanged. RAGTruth test is copied unchanged, so test numbers
+  stay comparable with run 1.
+- Cost: inputs that fit in 1024 tokens drop from about 86% to 83% of train
+  (segmented rows are longer by the added pieces).
+
+Selection rule, fixed before training: run 2 becomes the main model only if
+its sentence F1 on the simulated app input of D28
+(`scripts/compare_evidence_modes.py`, RAGTruth val, seed 0, joined mode,
+each model with its own tuned threshold) is higher than run 1's 0.536.
+Both runs are then evaluated once on the in-domain test set and both are
+reported; the choice does not depend on that result.
+
+Known bias of the rule: run 2 was trained on data built in a similar way
+(segments and similar distractors), so it has an advantage on this
+simulation that may not carry over to real debate text. The simulation
+also keeps only 3 of the own segments, so a few supported sentences lose
+their support there; this affects both runs equally.
