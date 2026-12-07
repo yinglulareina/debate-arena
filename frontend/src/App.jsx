@@ -702,10 +702,23 @@ export default function App() {
               Options
             </button>
           )}
+          {/* The two buttons have different keys so React creates a new
+              element instead of turning the Stop button into the submit
+              button during the click, which started a new debate. */}
           {running ? (
-            <button type="button" className="primary stop" onClick={stop}>Stop debate</button>
+            <button
+              key="stop"
+              type="button"
+              className="primary stop"
+              onClick={(event) => {
+                event.preventDefault();
+                stop();
+              }}
+            >
+              Stop debate
+            </button>
           ) : (
-            <button type="submit" className="primary" disabled={!canStart}>Start debate</button>
+            <button key="start" type="submit" className="primary" disabled={!canStart}>Start debate</button>
           )}
         </div>
         {/* Everything below the main row is only needed before a debate. */}
