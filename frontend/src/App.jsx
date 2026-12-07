@@ -33,7 +33,7 @@ const END_MESSAGES = {
   max_rounds: "The debate reached the number of questions you chose.",
   no_more_material: "The debate ended: the sources have nothing more on this topic.",
   no_more_questions: "The debate ended: no further question has material from both speakers.",
-  stopped: "You stopped the debate.",
+  stopped: "You ended the debate. Start a new one at any time.",
 };
 
 const STATUS_LABELS = { idle: "ready", running: "live", ended: "done", error: "error" };
@@ -235,7 +235,7 @@ function Caption({ view, minScore, onCite }) {
 }
 
 // One speaker turn in the record below the stage.
-function RecordTurn({ turn, side, minScore, focus, onPick, onCite }) {
+function RecordTurn({ turn, side, minScore, focus, live, onPick, onCite }) {
   const checked = turn.sentences.filter((s) => s.verdict).length;
   const flagged = turn.sentences.filter((s) => sentenceState(s, minScore) === "flagged").length;
   const status =
@@ -291,7 +291,8 @@ function RecordTurn({ turn, side, minScore, focus, onPick, onCite }) {
             </span>
           );
         })}
-        {!turn.done && <span className="caret" aria-hidden="true" />}
+        {/* The cursor shows only while this turn is still being written. */}
+        {live && !turn.done && <span className="caret" aria-hidden="true" />}
       </p>
     </article>
   );
@@ -429,7 +430,10 @@ export default function App() {
   const [elapsed, setElapsed] = useState(0); // seconds since the debate started
   const [airedTopic, setAiredTopic] = useState(""); // topic of the debate on the stage
   const [showOptions, setShowOptions] = useState(false);
-  const { state, start, stop } = useDebate();
+  const { state, start, stop, paused, pause, resume } = useDebate();
+  // Time spent paused, so the clock on the stage stops while paused.
+  const pausedTotal = useRef(0);
+  const pausedSince = useRef(0);
   const recordRef = useRef(null);
   const followRef = useRef(true);
 
@@ -504,10 +508,26 @@ export default function App() {
   useEffect(() => {
     if (state.status !== "running") return undefined;
     const begun = Date.now();
+    pausedTotal.current = 0;
+    pausedSince.current = 0;
     setElapsed(0);
-    const timer = setInterval(() => setElapsed((Date.now() - begun) / 1000), 250);
+    const timer = setInterval(() => {
+      const now = Date.now();
+      const still = pausedSince.current ? now - pausedSince.current : 0;
+      setElapsed((now - begun - pausedTotal.current - still) / 1000);
+    }, 250);
     return () => clearInterval(timer);
   }, [state.status]);
+
+  // Remember when a pause began and add its length when it ends.
+  useEffect(() => {
+    if (paused) {
+      pausedSince.current = Date.now();
+    } else if (pausedSince.current) {
+      pausedTotal.current += Date.now() - pausedSince.current;
+      pausedSince.current = 0;
+    }
+  }, [paused]);
 
   useEffect(() => () => linkTimers.current.forEach(clearTimeout), []);
 
@@ -574,10 +594,15 @@ export default function App() {
   }, [focus, state.items, state.status, minScore, links, config]);
 
   const activeSide = view.side || "";
+  // Nobody is speaking once the debate has ended or was stopped.
   const speakingSide =
-    onAir && !focus && last && last.kind === "turn" && !last.done ? sideOf(last.speaker) : "";
+    running && !paused && onAir && !focus && last && last.kind === "turn" && !last.done
+      ? sideOf(last.speaker)
+      : "";
   const stageState =
-    state.status === "running" ? (onAir ? "on-air" : "connecting") : state.status === "ended" ? "ended" : "standby";
+    state.status === "running"
+      ? paused ? "paused" : onAir ? "on-air" : "connecting"
+      : state.status === "ended" ? "ended" : "standby";
   const shownSeconds =
     state.status === "ended" && state.timing && state.timing.seconds !== undefined
       ? state.timing.seconds
@@ -705,6 +730,22 @@ export default function App() {
           {/* The two buttons have different keys so React creates a new
               element instead of turning the Stop button into the submit
               button during the click, which started a new debate. */}
+          {/* Pause only holds the display; the server keeps going (useDebate). */}
+          {running && (
+            <button
+              key="pause"
+              type="button"
+              className="quiet"
+              aria-pressed={paused}
+              onClick={(event) => {
+                event.preventDefault();
+                if (paused) resume();
+                else pause();
+              }}
+            >
+              {paused ? "Resume" : "Pause"}
+            </button>
+          )}
           {running ? (
             <button
               key="stop"
@@ -715,7 +756,7 @@ export default function App() {
                 stop();
               }}
             >
-              Stop debate
+              End debate
             </button>
           ) : (
             <button key="start" type="submit" className="primary" disabled={!canStart}>Start debate</button>
@@ -779,7 +820,7 @@ export default function App() {
           <section className={`stage stage-${stageState} ${activeSide ? `stage-${activeSide}` : ""}`}>
             <header className="stage-bar">
               <span className={`air air-${stageState}`}>
-                {{ "on-air": "On air", connecting: "Connecting", ended: "Ended", standby: "Standby" }[stageState]}
+                {{ "on-air": "On air", paused: "Paused", connecting: "Connecting", ended: "Ended", standby: "Standby" }[stageState]}
               </span>
               <span className="stage-topic">{state.status === "idle" ? "" : airedTopic}</span>
               <span className="stage-clock">{timecode(shownSeconds)}</span>
@@ -909,6 +950,7 @@ export default function App() {
                   side={sideOf(item.speaker)}
                   minScore={minScore}
                   focus={focus}
+                  live={running && !paused}
                   onPick={pick}
                   onCite={cite}
                 />
