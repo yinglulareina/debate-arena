@@ -256,6 +256,7 @@ button, select, input { font: inherit; color: inherit; }
 .air-on-air { background: #fff; border-color: #fff; color: #000; }
 .air-on-air::before { animation: pulse 1s ease-in-out infinite; }
 .air-connecting { color: var(--text); border-color: var(--text); }
+.air-paused { color: var(--text); border-color: var(--text); }
 .air-connecting::before { animation: pulse 0.5s ease-in-out infinite; }
 .stage-topic {
   overflow: hidden;

@@ -4,8 +4,15 @@
 // React hook that runs one debate. It opens a Server-Sent Events stream to
 // the backend and turns the incoming events into a list of items that the
 // page renders: moderator lines, speaker turns and "not addressed" notes.
+//
+// Pause only holds the display. The server keeps generating; events that
+// arrive while paused wait in a buffer and are replayed on resume with
+// their original spacing, so the debate continues where the viewer left it.
 
-import { useCallback, useEffect, useReducer, useRef } from "react";
+import { useCallback, useEffect, useReducer, useRef, useState } from "react";
+
+// Longest wait between two replayed events after a resume, in milliseconds.
+const MAX_REPLAY_GAP = 1500;
 
 const EMPTY = { status: "idle", items: [], speakers: [], error: "", endReason: "", timing: null };
 
@@ -101,17 +108,72 @@ const EVENT_TYPES = [
 export function useDebate() {
   const [state, dispatch] = useReducer(reducer, EMPTY);
   const sourceRef = useRef(null);
+  const [paused, setPaused] = useState(false);
+  const pausedRef = useRef(false);
+  const bufferRef = useRef([]); // [{ event, at }] waiting to be shown
+  const timerRef = useRef(null);
+
+  const clearBuffer = useCallback(() => {
+    clearTimeout(timerRef.current);
+    timerRef.current = null;
+    bufferRef.current = [];
+  }, []);
+
+  // Show the next buffered event, then wait as long as the original gap
+  // to the one after it.
+  const replayNext = useCallback(() => {
+    timerRef.current = null;
+    if (pausedRef.current) return;
+    const next = bufferRef.current.shift();
+    if (!next) return;
+    dispatch(next.event);
+    const after = bufferRef.current[0];
+    if (after) {
+      const gap = Math.min(Math.max(after.at - next.at, 0), MAX_REPLAY_GAP);
+      timerRef.current = setTimeout(replayNext, gap);
+    }
+  }, []);
+
+  // Every incoming event goes through here. While paused, or while older
+  // events are still being replayed, it waits its turn in the buffer.
+  const deliver = useCallback((event) => {
+    if (pausedRef.current || bufferRef.current.length > 0) {
+      bufferRef.current.push({ event, at: performance.now() });
+      if (!pausedRef.current && !timerRef.current) replayNext();
+      return;
+    }
+    dispatch(event);
+  }, [replayNext]);
+
+  const pause = useCallback(() => {
+    pausedRef.current = true;
+    setPaused(true);
+    clearTimeout(timerRef.current);
+    timerRef.current = null;
+  }, []);
+
+  const resume = useCallback(() => {
+    pausedRef.current = false;
+    setPaused(false);
+    if (!timerRef.current) replayNext();
+  }, [replayNext]);
 
   const stop = useCallback(() => {
     if (sourceRef.current) {
       sourceRef.current.close();
       sourceRef.current = null;
     }
+    clearBuffer();
+    pausedRef.current = false;
+    setPaused(false);
     dispatch({ type: "stopped" });
-  }, []);
+  }, [clearBuffer]);
 
   const start = useCallback(({ a, b, topic, mode, rounds, detector }) => {
     if (sourceRef.current) sourceRef.current.close();
+    clearBuffer();
+    pausedRef.current = false;
+    setPaused(false);
     dispatch({ type: "reset" });
     const query = new URLSearchParams({ a, b, topic, mode, rounds: String(rounds) });
     // Which detector checks the sentences; empty means the server default.
@@ -124,7 +186,7 @@ export function useDebate() {
         // A dropped connection also fires "error", but without data.
         if (!message.data) return;
         const event = JSON.parse(message.data);
-        dispatch(event);
+        deliver(event);
         if (type === "debate_end" || type === "error") {
           source.close();
           sourceRef.current = null;
@@ -136,13 +198,16 @@ export function useDebate() {
       if (sourceRef.current === source) {
         source.close();
         sourceRef.current = null;
-        dispatch({ type: "error", message: "The connection to the server was lost." });
+        deliver({ type: "error", message: "The connection to the server was lost." });
       }
     };
-  }, []);
+  }, [clearBuffer, deliver]);
 
   // Close the stream when the page is left.
-  useEffect(() => () => sourceRef.current && sourceRef.current.close(), []);
+  useEffect(() => () => {
+    if (sourceRef.current) sourceRef.current.close();
+    clearTimeout(timerRef.current);
+  }, []);
 
-  return { state, start, stop };
+  return { state, start, stop, paused, pause, resume };
 }
